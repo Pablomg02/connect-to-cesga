@@ -190,7 +190,7 @@ def transfer(args):
         fail("Selecciona una carpeta dedicada al experimento.")
     if not upload and (path.exists() or not path.parent.is_dir()):
         fail("El destino local debe ser nuevo y su carpeta padre debe existir.")
-    query = """bash -lc 'printf "CESGA_PATH=%s\\n" "$LUSTRE"'"""
+    query = r'''printf "CESGA_PATH=%s\n" "$LUSTRE"'''
     resp = subprocess.run(MUX + ["-n", HOST, query], capture_output=True, text=True, timeout=20)
     lines = [line[11:] for line in resp.stdout.splitlines() if line.startswith("CESGA_PATH=")]
     if resp.returncode or len(lines) != 1 or not re.fullmatch(r"/[A-Za-z0-9_./-]+", lines[0]):
@@ -274,7 +274,8 @@ def main():
     # Si el socket desaparece, no iniciar otra conexión ni pedir credenciales.
     if action in ("subir", "bajar"):
         return transfer(args)
-    remote = "bash -lc " + shlex.quote(QUERIES[action])
+    # FT3 ya carga el entorno en SSH. Una segunda shell de login oculta /usr/bin.
+    remote = QUERIES[action]
     result = subprocess.run(MUX + ["-n", HOST, remote], timeout=60)
     if result.returncode:
         print("Consulta incompleta. Revisa la sesión o las herramientas de FT3. No se reintenta.", file=sys.stderr)

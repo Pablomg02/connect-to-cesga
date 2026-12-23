@@ -119,7 +119,7 @@ class TestCesga(unittest.TestCase):
         self.stub("ssh", """while [ "$1" != "ft3.cesga.es" ]; do shift; done
 shift
 case "$1" in
-  bash*) printf 'CESGA_PATH=%s\\n' "$LUSTRE" ;;
+  printf*) printf 'CESGA_PATH=%s\\n' "$LUSTRE" ;;
   test*) exec sh -c "$1" ;;
   rsync) exec "$@" ;;
   *) exit 90 ;;
@@ -150,6 +150,14 @@ esac""")
         for args in [("bajar", "run01", dest), ("subir", src, "../otro"), ("subir", self.root, "run02")]:
             with self.assertRaises(SystemExit):
                 run(*args, "--aplicar")
+
+    def test_ft3_uses_original_ssh_environment(self):
+        # FT3 pierde Slurm al ejecutar una segunda shell de inicio.
+        with patch.object(ft3, "private_dir", return_value=True), patch.object(ft3, "active", return_value=True), \
+             patch.object(sys, "argv", ["cesga", "resumen"]), patch.object(ft3.subprocess, "run") as call:
+            call.return_value.returncode = 0
+            self.assertEqual(ft3.main(), 0)
+            self.assertEqual(call.call_args.args[0][-2:], [ft3.HOST, ft3.QUERIES["resumen"]])
 
     def test_ssh_closed(self):
         self.assertIn("ProxyCommand=false", ft3.MUX)
