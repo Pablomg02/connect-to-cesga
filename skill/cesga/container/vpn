@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+umask 077
+case "${1:-udp}" in
+    udp|tcpt) transport=${1:-udp} ;;
+    *) echo 'Transporte no válido.' >&2; exit 2 ;;
+esac
+test -t 0 || { echo "Usa una terminal interactiva." >&2; exit 1; }
+printf 'Usuario corto del CESGA para la VPN: ' >&2
+IFS= read -r user
+case "$user" in
+    ''|[-.]*|*[!a-zA-Z0-9._-]*) echo 'Introduce solo el usuario corto.' >&2; exit 2 ;;
+esac
+printf '%s\n' 'Autentícate en snx-rs. Mantén esta terminal abierta. Para salir usa Ctrl+C.' >&2
+exec snx-rs --mode standalone --server-name secure.cesga.es \
+    --login-type vpn_UP_UsuariosHPC --user-name "$user" \
+    --tunnel-type ipsec --transport-type "$transport" --if-name cesga0 \
+    --dns-resolver resolv-conf --ignore-server-cert false \
+    --keychain false --ike-persist false --allow-forwarding false --log-level info

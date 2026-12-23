@@ -1,0 +1,17 @@
+#!/bin/sh
+# ProxyCommand usa stdout para SSH. Todo diagnóstico va por stderr.
+set -eu
+fail() { echo "$1" >&2; exit 1; }
+test -e /sys/class/net/cesga0 || fail 'Todavía no hay interfaz cesga0. Comprueba la VPN.'
+address=$(getent ahostsv4 ft3.cesga.es | awk '$2=="STREAM"{print $1; exit}')
+test -n "$address" || fail 'El DNS del contenedor no resuelve ft3.cesga.es.'
+route=$(ip -4 route get "$address") || fail 'No hay ruta a FT3.'
+case " $route " in
+    *" dev cesga0 "*) ;;
+    *) fail 'FT3 no sale por cesga0. Se cancela la conexión.' ;;
+esac
+case "${1:-}" in
+    check) echo 'La ruta a FT3 pasa por cesga0.' ;;
+    connect) exec nc -4 -n -N "$address" 22 ;;
+    *) exit 2 ;;
+esac

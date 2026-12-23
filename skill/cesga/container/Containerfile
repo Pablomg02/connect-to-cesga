@@ -1,0 +1,19 @@
+FROM docker.io/library/debian:trixie-slim AS download
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl xz-utils
+# GitHub release v6.9.0, asset linux-x86_64. Update version and checksum together.
+RUN set -eu; \
+    test "$(dpkg --print-architecture)" = amd64; \
+    pkg=snx-rs-v6.9.0-linux-x86_64; \
+    curl --fail --silent --show-error --location --retry 3 --proto '=https' --proto-redir '=https' \
+        "https://github.com/ancwrd1/snx-rs/releases/download/v6.9.0/$pkg.tar.xz" -o /tmp/client.tar.xz; \
+    echo '39a20909fbb6c295e871e0f0a23bfba3a1955cf0bc3d1319e86e3050137f3a19  /tmp/client.tar.xz' | sha256sum -c -; \
+    tar -xJf /tmp/client.tar.xz -C /usr/local/bin --strip-components=1 "$pkg/snx-rs"; \
+    chmod 0755 /usr/local/bin/snx-rs
+
+FROM docker.io/library/debian:trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates iproute2 netcat-openbsd openssl \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=download /usr/local/bin/snx-rs /usr/local/bin/snx-rs
+COPY vpn route-ft3 /usr/local/bin/
+RUN chmod 0755 /usr/local/bin/vpn /usr/local/bin/route-ft3 && snx-rs --version
+ENTRYPOINT ["/usr/local/bin/vpn"]

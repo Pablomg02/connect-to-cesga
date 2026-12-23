@@ -1,0 +1,146 @@
+# connect-to-cesga
+
+Accede a **FinisTerrae III** desde un portátil y un sobremesa con Ubuntu o Debian x86-64. La VPN se ejecuta en Podman sin sudo. OpenSSH, rsync y Claude Code se quedan en tu equipo. Puedes trabajar desde la terminal aunque no tengas Claude instalado.
+
+```text
+Claude Code /cesga ─┐
+Terminal cesga ─────┼─ OpenSSH local ── Podman (cesga0 → VPN) ── FT3
+rsync local ────────┘
+```
+
+El contenedor no necesita tus carpetas ni tus claves SSH. La imagen se construye en cada equipo. GitHub solo guarda la herramienta y el ejemplo. Los experimentos se transfieren directamente al CESGA.
+
+## Instalación en cada equipo
+
+Necesitas una cuenta activa con acceso a FT3 y acceso a este repositorio privado. Para las órdenes de GitHub usa una cuenta autorizada. Si ya tienes GitHub CLI configurado, omite `gh auth login`.
+
+```bash
+sudo apt update
+sudo apt install git gh python3 podman uidmap slirp4netns fuse-overlayfs openssh-client rsync
+gh auth login
+gh repo clone Pablomg02/connect-to-cesga
+cd connect-to-cesga
+./cesga instalar
+./cesga doctor
+./cesga construir
+```
+
+Solo la instalación de paquetes usa sudo. Recomendado Linux x86-64 con Python 3.9 o posterior y Podman 4 o 5. Si tu usuario no tiene rangos de UID y GID subordinados, pide al administrador que configure Podman rootless para tu cuenta.
+
+El instalador coloca una copia de la skill en `~/.claude/skills/cesga` y un enlace al cliente en `~/.local/bin/cesga`. Si ya tenías una versión distinta, usa `./cesga instalar --actualizar`. Conserva la versión anterior en `~/.local/state/connect-to-cesga/`. Si tu terminal no encuentra `cesga`, escribe `~/.local/bin/cesga` o usa `./cesga` desde el repositorio.
+
+`cesga construir` descarga la imagen base y el cliente, comprueba el SHA-256 de snx-rs y realiza una prueba de TUN dentro de un contenedor sin red. Para repetir solo esa prueba, ejecuta `cesga verificar`. Ninguna de las dos órdenes requiere credenciales del CESGA. El éxito de esta prueba todavía no acredita una conexión al centro.
+
+## Conectarte desde casa
+
+**Terminal A · VPN**. Ejecuta lo siguiente y mantén la terminal abierta.
+
+```bash
+cesga vpn
+```
+
+Introduce el usuario corto del CESGA. Responde a la solicitud de contraseña del cliente VPN en esa terminal. Espera a que se establezca el túnel. Evita pegar contraseñas en Claude, en scripts o en la línea de comandos.
+
+**Terminal B · sesión SSH**. Con la VPN activa, abre otra terminal del mismo usuario.
+
+```bash
+cesga ruta
+cesga abrir
+```
+
+La primera orden comprueba la ruta hacia FT3 y la segunda repite la comprobación antes de conectar. Escribe tu usuario corto otra vez. Si OpenSSH muestra una clave de host nueva, contrasta su huella SHA256 con la [guía del CESGA](https://cesga-docs.gitlab.io/ft3-user-guide/how_to_connect.html) antes de aceptar. Si difiere, cancela. Deja abierto el prompt remoto de FT3.
+
+**Terminal C · equipo local**. Comprueba tus límites y consulta trabajos.
+
+```bash
+cesga comprobar
+cesga resumen
+```
+
+Si estás en una red institucional autorizada o ya usas la VPN del sistema, puedes omitir A y ejecutar `cesga abrir --directo` en B. No hay cambio automático a la ruta directa ante un fallo de la VPN. También puedes usar el [portal web](https://portalusuarios.cesga.es/tools/web_ssh) sin VPN local. Una sesión web no abre el canal de este cliente.
+
+**Para salir**, termina primero las transferencias, escribe `exit` en B y pulsa Ctrl+C en A. El contenedor se elimina al salir. Los trabajos ya aceptados por Slurm son independientes de ambas sesiones. Para trabajar desde el otro equipo inicia una sesión allí. Evita dejar la VPN abierta en ambos al cambiar de equipo.
+
+## Primer experimento de principio a fin
+
+El ejemplo calcula una estimación de π con una semilla fija. Solo necesita Python 3. Reserva un núcleo, 1 GB de RAM y hasta dos minutos **únicamente si decides enviar el trabajo**. Revisa antes el proyecto autorizado y tus límites.
+
+**En el portátil, terminal C**, desde la carpeta del repositorio:
+
+```bash
+cesga limites
+cesga cuota
+cesga subir ./examples/prueba piloto01
+```
+
+La última orden simula la subida y muestra los archivos. Si todo es correcto, repítela con `--aplicar`.
+
+```bash
+cesga subir ./examples/prueba piloto01 --aplicar
+```
+
+**En FT3, terminal B**, revisa el script y envíalo solo si quieres usar cuota:
+
+```bash
+cd "$LUSTRE/cesga-piloto01"
+cat prueba.sbatch
+command -v python3
+sbatch --parsable prueba.sbatch
+```
+
+Guarda el ID que devuelve Slurm. Si no encuentras Python, consulta los módulos de FT3 antes de enviar el trabajo. No ejecutes simulaciones en el nodo de acceso.
+
+**En un equipo conectado, terminal C**, consulta el estado y, al terminar, recupera los archivos. Puede ser el sobremesa aunque el trabajo se haya enviado desde el portátil.
+
+```bash
+cesga cola
+cesga bajar piloto01 ./resultados-piloto01
+cesga bajar piloto01 ./resultados-piloto01 --aplicar
+```
+
+Si el trabajo desaparece de la cola, verifica su estado final en B con `sacct -j ID --format=JobID,State,ExitCode,Elapsed`, sustituyendo ID por el número real. Revisa `prueba-ID.out` y `resultado-ID.json` antes de considerar que la prueba salió bien.
+
+### Transferir tus propios experimentos
+
+- Prepara una carpeta que contenga solo lo que vayas a enviar. Usa un ID distinto para cada ejecución, por ejemplo `portatil-ppo-01` o `torre-ppo-02`. El cliente usa `$LUSTRE/cesga-ID` y exige destinos nuevos en ambos sentidos.
+- Sin `--aplicar`, rsync compara metadatos y nombres sin copiar contenido. En ambos sentidos se omiten enlaces simbólicos, archivos ocultos, entornos locales y ciertos nombres de claves. Revisa la lista igualmente. La herramienta no identifica secretos por su contenido.
+- La descarga incluye código y resultados. Si una copia se interrumpe, revisa el directorio parcial y elige otro destino. No hay borrado automático ni sincronización continua.
+- Para grandes volúmenes usa los [nodos de transferencia del CESGA](https://cesga-docs.gitlab.io/ft3-user-guide/data_transfer.html) por separado. El contenedor de esta versión dirige el proxy exclusivamente a FT3 en el puerto 22. Conserva otra copia de los resultados importantes. Lustre no tiene backup.
+
+## Usarlo en Claude Code
+
+Abre una sesión local de Claude Code después de instalar. Prueba alguna de estas peticiones.
+
+```text
+/cesga Comprueba la conexión y resume mis límites de GPU y disco.
+/cesga Consulta los trabajos que esperan en la cola y explica el motivo.
+/cesga Prepara un entrenamiento con cinco semillas y dos ejecuciones simultáneas sin enviarlo.
+```
+
+El ayudante no incluye una orden para lanzar ni cancelar trabajos. El socket privado de OpenSSH permite a los procesos de tu usuario local reutilizar una sesión con tus permisos reales. No es un control de permisos para otras herramientas. Cierra la sesión al terminar y evita que Claude reciba información del proyecto que no puedas compartir con terceros.
+
+## Referencia rápida
+
+| Orden local | Uso |
+|---|---|
+| `cesga doctor` | Comprobar herramientas, acceso a TUN y Podman rootless |
+| `cesga construir` / `cesga verificar` | Construir y probar, o solo probar la imagen |
+| `cesga vpn` / `cesga vpn --tcpt` | Conectar por IPsec sobre UDP o probar TCP si UDP está bloqueado |
+| `cesga ruta` | Comprobar la ruta del contenedor hacia FT3 |
+| `cesga estado` / `cesga comprobar` | Comprobar el socket local o consultar el servidor |
+| `cesga limites` / `cesga cuota` | Consultar batchlim o myquota |
+| `cesga cola` / `cesga particiones` | Ver trabajos propios o estado global |
+| `cesga rutas` / `cesga modulos` | Consultar directorios o versiones de PyTorch y CUDA |
+| `cesga limites --portal` | Imprimir el comando para la terminal web sin conexión local |
+| `cesga cerrar` | Cerrar el canal SSH compartido, incluidas las transferencias activas |
+
+## Diagnóstico y mantenimiento
+
+- **newuidmap o uid_map**. Prueba `cesga doctor` en una terminal normal del escritorio. Una aplicación con `NoNewPrivs` puede impedir que se apliquen los rangos de usuario. Comprueba que existen uidmap y las asignaciones de tu usuario en `/etc/subuid` y `/etc/subgid`. No desactives protecciones del sistema.
+- **No aparece cesga0**. Comprueba la terminal A. Si falla UDP por restricciones de la red, cierra el intento y prueba `cesga vpn --tcpt`. Ante errores de certificado o contraseña detente y consulta al CESGA.
+- **FT3 no sale por cesga0**. El proxy bloquea la conexión si el destino no tiene ruta por el túnel. Revisa DNS y VPN. No añadas `--privileged` ni compartas la red del equipo.
+- **No hay sesión reutilizable**. Mantén B abierta y comprueba que las consultas se ejecutan localmente con el mismo usuario. La VPN puede necesitar renovación. No repitas un envío a Slurm sin revisar la cola.
+- **Actualizar**. En cada clon ejecuta `git pull --ff-only`, revisa los cambios y ejecuta `./cesga instalar --actualizar` y `cesga construir`. No ejecutes estas órdenes con sudo.
+- **Pruebas locales**. Desde la raíz, `python3 -B -m unittest discover -s tests -v` comprueba la instalación, las consultas, la ruta y las copias con rsync local. No requiere credenciales ni un CESGA activo.
+
+La VPN usa [snx-rs v6.9.0](https://github.com/ancwrd1/snx-rs/releases/tag/v6.9.0), cliente compatible con Check Point recomendado en la [guía para Linux](https://cesga-docs.gitlab.io/ft3-user-guide/how_to_connect.html). Esta integración usa una red privada de [Podman](https://docs.podman.io/en/latest/markdown/podman-run.1.html), TUN y transporte en espacio de usuario. Es una adaptación independiente. Consulta la [política del CESGA](https://www.cesga.es/comunidad/solicitud-de-servicios/politica-general-uso-computacion/), la [guía de conexiones](skill/cesga/references/conexion.md) y las [notas de Slurm y datos](skill/cesga/references/trabajos.md).

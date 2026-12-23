@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+base=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+if [ "${1:-}" = instalar ]; then
+    shift
+    exec python3 "$base/instalar.py" "$@"
+fi
+exec python3 "$base/skill/cesga/scripts/ft3.py" "$@"
