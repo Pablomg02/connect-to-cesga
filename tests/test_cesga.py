@@ -70,6 +70,9 @@ class TestCesga(unittest.TestCase):
 
     def test_no_root_or_mounts(self):
         self.assertIn("--cap-drop=all", ft3.RUNTIME)
+        self.assertIn("--security-opt=no-new-privileges", ft3.RUNTIME)
+        self.assertEqual([opt for opt in ft3.RUNTIME if "unmask" in opt],
+                         ["--security-opt=unmask=/proc/sys"])
         self.assertFalse(set(ft3.RUNTIME) & {"--privileged", "--net=host", "--network=host", "-v", "--mount"})
         self.stub("podman", """case "$2" in
         info) echo true ;;
@@ -82,6 +85,20 @@ class TestCesga(unittest.TestCase):
         self.assertIn("ip tuntap", out)
         self.stub("podman", "echo false")
         self.cli("construir", status=1)
+
+    def test_tun_settings(self):
+        self.stub("ip", "exit 0")
+        probe = ft3.TUN_TEST.replace("/proc/sys/net/ipv4/conf/cesga0", str(self.root))
+        probe = probe.replace("snx-rs --version", ":").replace("test -w /etc/resolv.conf", ":")
+        subprocess.run(["sh", "-c", probe], check=True, capture_output=True)
+        for name, value in {"rp_filter": "2", "promote_secondaries": "1",
+                            "forwarding": "0", "disable_policy": "0"}.items():
+            self.assertEqual((self.root / name).read_text().strip(), value)
+        # A read-only /proc/sys or failed write must never produce a success message.
+        bad = probe.replace(str(self.root), str(self.root / "missing"))
+        failed = subprocess.run(["sh", "-c", bad], capture_output=True)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertNotIn(b"verificados", failed.stdout)
 
     def test_route(self):
         # Ejecutar la misma lógica con una interfaz ficticia, sin abrir sockets.

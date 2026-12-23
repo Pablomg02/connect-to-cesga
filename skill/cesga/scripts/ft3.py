@@ -91,17 +91,28 @@ PODMAN = ["podman", "--remote=false"]
 PROXY = PODMAN + ["exec", "-i", "--user", "65534:65534", BOX, "/usr/local/bin/route-ft3"]
 MUX = BASE + ["-T", "-o", "BatchMode=yes", "-o", "ControlMaster=no",
               "-o", "StrictHostKeyChecking=yes", "-o", "ProxyCommand=false"]
+# snx-rs 6.9 writes four per-interface sysctls after creating cesga0.
+# Podman's read-only mount covers /proc/sys, not its individual children.
+# Keep both invocations rootless, with a private network and no host mounts.
 RUNTIME = PODMAN + ["run", "--rm", "--pull=never", "--device=/dev/net/tun",
                     "--cap-drop=all", "--cap-add=NET_ADMIN", "--cap-add=NET_RAW",
+                    "--security-opt=unmask=/proc/sys",
                     "--security-opt=no-new-privileges", "--log-driver=none",
                     "--http-proxy=false", "--ulimit=core=0:0"]
-TUN_TEST = """set -eu
+TUN_TEST = r"""set -eu
 snx-rs --version
 test -w /etc/resolv.conf
 ip tuntap add dev cesga0 mode tun
+ip addr add 192.0.2.10/32 dev cesga0
+for setting in rp_filter=2 promote_secondaries=1 forwarding=0 disable_policy=0; do
+    path=/proc/sys/net/ipv4/conf/cesga0/${setting%=*}
+    value=${setting#*=}
+    printf '%s\n' "$value" > "$path"
+    test "$(cat "$path")" = "$value" || { echo "Valor inesperado en $path" >&2; exit 1; }
+done
 ip link set dev cesga0 up
 ip tuntap del dev cesga0 mode tun
-echo 'Prueba de TUN local correcta. Sin conexión al CESGA.'
+echo 'TUN y los cuatro parámetros IPv4 de cesga0 verificados. Sin conexión al CESGA.'
 """
 
 

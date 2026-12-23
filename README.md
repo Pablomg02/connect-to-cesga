@@ -136,6 +136,9 @@ El ayudante no incluye una orden para lanzar ni cancelar trabajos. El socket pri
 
 ## Diagnóstico y mantenimiento
 
+- **Read-only file system (os error 30) al configurar la VPN**. Actualiza el cliente con `git pull --ff-only` y `./cesga instalar --actualizar`. Ejecuta `cesga verificar` antes de iniciar otra sesión. Si ya tienes la imagen 6.9.0, este cambio del lanzador no requiere reconstruirla.
+- **Permisos de red**. [snx-rs 6.9.0](https://github.com/ancwrd1/snx-rs/blob/v6.9.0/crates/snxcore/src/platform/linux/net.rs#L225-L242) escribe cuatro parámetros IPv4 de la interfaz virtual. Podman monta `/proc/sys` en solo lectura y no acepta excepciones efectivas para esta interfaz por separado. El lanzador usa `--security-opt=unmask=/proc/sys` para ese árbol completo dentro del contenedor rootless con red privada. Conserva las demás restricciones, incluido `no-new-privileges`. No lo uses con la red del anfitrión. La prueba local reproduce las cuatro escrituras y comprueba los valores.
+- **Aviso de D-Bus**. La imagen no monta el bus de sistema del equipo. El aviso de monitorización no acredita un fallo del túnel. Comprueba `cesga ruta` desde otro terminal si la VPN sigue en ejecución.
 - **newuidmap o uid_map**. Prueba `cesga doctor` en una terminal normal del escritorio. Una aplicación con `NoNewPrivs` puede impedir que se apliquen los rangos de usuario. Comprueba que existen uidmap y las asignaciones de tu usuario en `/etc/subuid` y `/etc/subgid`. No desactives protecciones del sistema.
 - **No aparece cesga0**. Comprueba la terminal A. Si falla UDP por restricciones de la red, cierra el intento y prueba `cesga vpn --tcpt`. Ante errores de certificado o contraseña detente y consulta al CESGA.
 - **FT3 no sale por cesga0**. El proxy bloquea la conexión si el destino no tiene ruta por el túnel. Revisa DNS y VPN. No añadas `--privileged` ni compartas la red del equipo.
