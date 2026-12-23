@@ -9,6 +9,10 @@ Petición del usuario: $ARGUMENTS
 
 Responde en el idioma del usuario. Identifica si pide ayuda, una consulta real o la preparación de un trabajo. Para ayuda o para redactar un script, no conectes por iniciativa propia. Invocar la skill sin argumentos equivale a consultar el estado local y explicar el siguiente paso.
 
+## Uso de cuota
+
+Por defecto, prepara y revisa los experimentos en local. Si el usuario pide parar, no hagas nuevas consultas al centro ni continúes con pruebas. Si pide validar recursos sin gastar horas de cálculo, distingue la revisión local de la [simulación con Slurm](references/trabajos.md). Solo la segunda contacta con FT3. Nunca conviertas una simulación en un envío real. Reserva recursos mediante `sbatch`, `srun`, `salloc` o `compute` únicamente cuando el usuario autorice la ejecución y su alcance.
+
 ## Conectar
 
 Usa Bash local y Python 3.9 o posterior. El ayudante usa la biblioteca estándar. Para la vía por contenedor, el equipo debe tener Podman rootless, slirp4netns y TUN. No solicites contraseñas, códigos, cookies, claves privadas ni enlaces personales de Gate One en el chat. No concedas permisos permanentes.
@@ -30,7 +34,7 @@ Ejecuta `python3 "${CLAUDE_SKILL_DIR}/scripts/ft3.py" ACCION` sustituyendo ACCIO
 | `cola` | Ver los trabajos del usuario y la causa de espera |
 | `resumen` | Combinar las cuatro consultas anteriores en una llamada |
 | `particiones` | Ver tiempos y estado global de las particiones |
-| `modulos` | Buscar PyTorch y CUDA en el árbol de software actual |
+| `modulos` | Buscar PyTorch y CUDA en el árbol cargado por la consulta SSH. Si falta PyTorch, consulta la nota de `cesga/2025` en [Slurm y datos](references/trabajos.md) |
 | `rutas` | Resolver las rutas remotas HOME, STORE y LUSTRE |
 | `cerrar` | Solo a petición expresa, cerrar la conexión compartida y sus sesiones |
 

@@ -56,6 +56,8 @@ La ruta de control es `~/.ssh/cesga-claude/ft3`, dentro de una carpeta privada. 
 
 | Síntoma | Respuesta |
 |---|---|
+| `Read-only file system` después de la autenticación | Con snx-rs 6.9.0, actualiza el lanzador y ejecuta `cesga verificar`. La prueba local debe confirmar TUN y los cuatro parámetros IPv4 de cesga0. No uses `--privileged` ni compartas la red del anfitrión. |
+| Aviso de D-Bus seguido de `Tunnel connected` | El contenedor no incluye el bus de sistema del anfitrión. Comprueba `cesga ruta` si se solicita verificar la conexión. La ruta por cesga0 y la autenticación SSH son comprobaciones distintas. |
 | El portal funciona pero SSH agota el tiempo | Verifica red autorizada, VPN, DNS y avisos de mantenimiento. Si la red del agente está aislada, usa el portal. |
 | Permission denied | Verifica usuario corto y que la cuenta tenga FT3. Para evitar bloqueos, no pruebes credenciales en bucle. |
 | El socket no existe o no responde | Comprueba en qué terminal, usuario, equipo y distribución se abrió la sesión. No borres sockets ni reemplaces archivos automáticamente. |

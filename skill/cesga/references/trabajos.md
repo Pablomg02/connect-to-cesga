@@ -2,10 +2,22 @@
 
 ## Antes de dimensionar un entrenamiento
 
-1. Comprueba `batchlim`, `myquota` y la cola propia. Distingue restricciones de usuario y grupo, número simultáneo de GPU, trabajos simultáneos, envíos y tiempo. Si no consta el acceso a GPU, déjalo pendiente de verificar. No prometas disponibilidad, gratuidad ni tiempos de espera. El centro contabiliza núcleos reservados por tiempo transcurrido.
+1. Para una consulta al centro, comprueba `batchlim`, `myquota` y la cola propia. Para una revisión local, usa solo la información disponible. Distingue restricciones de usuario y grupo, número simultáneo de GPU, trabajos simultáneos, envíos y tiempo. Si no consta el acceso a GPU, déjalo pendiente de verificar. No prometas disponibilidad, gratuidad ni tiempos de espera. El centro contabiliza núcleos reservados por tiempo transcurrido.
 2. Para RL con simuladores CPU y redes pequeñas, mide pasos por segundo en una prueba corta. Reserva una GPU si el cálculo lo justifica. Para comparar semillas o configuraciones independientes, considera un [array de trabajos](https://cesga-docs.gitlab.io/ft3-user-guide/batch_job_array.html). Por ejemplo, `--array=0-4%2` son cinco ejecuciones y hasta dos a la vez. Aísla las salidas por índice y registra semilla, código, dependencias, métricas y parámetros.
-3. Comprueba el entorno con `module spider pytorch` y `module spider cuda`. Si el portal anuncia el árbol `cesga/2025`, se puede examinar con `module load cesga/2025` y después `module spider pytorch` en la misma shell. Selecciona solo versiones comprobadas y compatibles. No supongas que los nodos de cálculo tienen salida a Internet o que los paquetes de la RTX local son portables.
-4. Adapta el tiempo a la prueba. El planificador asigna partición y calidad de servicio según recursos. Evita forzar ambas sin motivo. Enviar incluso una prueba solicita recursos.
+3. FT3 puede cargar `cesga/2020` al abrir un canal SSH. Para examinar el árbol más reciente observado, ejecuta `module load cesga/2025 && module -t avail 2>&1 | grep -Ei '^(pytorch|cuda)/'` en una misma shell remota. El 23 de diciembre de 2026 se listaban `pytorch/2.9.0-just-whl` y `cuda/12.9.1`. Verifica las versiones antes de usarlas. Un módulo de ruedas Python disponible no garantiza que PyTorch se pueda importar. El script de un trabajo debe cargar su propio entorno.
+4. Adapta el tiempo a la prueba. El planificador asigna partición y calidad de servicio según recursos. Evita forzar ambas sin motivo. Una ejecución real consume recursos aunque dure poco.
+
+## Validación sin reservar GPU
+
+Para una revisión sin conexión, usa `bash -n prueba.sbatch` y revisa las directivas por separado. Bash trata las líneas `#SBATCH` como comentarios.
+
+Si el usuario solicita validar la planificación en FT3, este ejemplo se comprobó en Slurm 21.08.2. Se ejecuta en la terminal remota, sin subir archivos.
+
+```bash
+/usr/bin/sbatch --test-only --nodes=1 --ntasks=1 --cpus-per-task=32 --mem=64G --gres=gpu:a100:1 --time=06:00:00 --wrap=true
+```
+
+[Slurm documenta que `--test-only` no envía el trabajo](https://slurm.schedmd.com/sbatch.html#OPT_test-only). Puede mostrar un número, un nodo y una hora estimada. No acreditan una reserva, una ejecución ni un máximo de GPU simultáneas. Si falla la simulación, detente y explica el motivo. Nunca retires `--test-only` como alternativa.
 
 ## Plantilla de prueba de GPU
 
