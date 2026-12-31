@@ -12,13 +12,12 @@ El contenedor no necesita tus carpetas ni tus claves SSH. La imagen se construye
 
 ## Instalación en cada equipo
 
-Necesitas una cuenta activa con acceso a FT3 y acceso a este repositorio privado. Para las órdenes de GitHub usa una cuenta autorizada. Si ya tienes GitHub CLI configurado, omite `gh auth login`.
+Necesitas una cuenta activa con acceso a FT3. Para descargar el repositorio no hace falta una cuenta de GitHub.
 
 ```bash
 sudo apt update
-sudo apt install git gh python3 podman uidmap slirp4netns fuse-overlayfs openssh-client rsync
-gh auth login
-gh repo clone Pablomg02/connect-to-cesga
+sudo apt install git python3 podman uidmap slirp4netns fuse-overlayfs openssh-client rsync
+git clone https://github.com/Pablomg02/connect-to-cesga.git
 cd connect-to-cesga
 ./cesga instalar
 ./cesga doctor
@@ -147,3 +146,7 @@ El ayudante no incluye una orden para lanzar ni cancelar trabajos. El socket pri
 - **Pruebas locales**. Desde la raíz, `python3 -B -m unittest discover -s tests -v` comprueba la instalación, las consultas, la ruta y las copias con rsync local. No requiere credenciales ni un CESGA activo.
 
 La VPN usa [snx-rs v6.9.0](https://github.com/ancwrd1/snx-rs/releases/tag/v6.9.0), cliente compatible con Check Point recomendado en la [guía para Linux](https://cesga-docs.gitlab.io/ft3-user-guide/how_to_connect.html). Esta integración usa una red privada de [Podman](https://docs.podman.io/en/latest/markdown/podman-run.1.html), TUN y transporte en espacio de usuario. Es una adaptación independiente. Consulta la [política del CESGA](https://www.cesga.es/comunidad/solicitud-de-servicios/politica-general-uso-computacion/), la [guía de conexiones](skill/cesga/references/conexion.md) y las [notas de Slurm y datos](skill/cesga/references/trabajos.md).
+
+## Licencia
+
+Este proyecto se distribuye bajo la [licencia MIT](LICENSE).
