@@ -152,6 +152,11 @@ esac""")
         for args in [("bajar", "run01", dest), ("subir", src, "../otro"), ("subir", self.root, "run02")]:
             with self.assertRaises(SystemExit):
                 run(*args, "--aplicar")
+        alias = self.root.parent / (self.root.name + "-enlace")
+        alias.symlink_to(self.root)
+        self.addCleanup(alias.unlink)
+        with patch.dict(os.environ, HOME=str(alias)), self.assertRaises(SystemExit):
+            run("subir", self.root, "run03", "--aplicar")
 
     def test_ft3_uses_original_ssh_environment(self):
         # FT3 pierde Slurm al ejecutar una segunda shell de inicio.

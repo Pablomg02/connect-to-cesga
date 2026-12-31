@@ -186,7 +186,8 @@ def transfer(args):
     if path.is_symlink() or not path.name or (not local.strip()):
         fail("Indica una carpeta concreta, sin enlaces simbólicos.")
     path = path.resolve()
-    if upload and (not path.is_dir() or path == Path.home() or path in Path.home().parents):
+    home = Path.home().resolve()
+    if upload and (not path.is_dir() or path == home or path in home.parents):
         fail("Selecciona una carpeta dedicada al experimento.")
     if not upload and (path.exists() or not path.parent.is_dir()):
         fail("El destino local debe ser nuevo y su carpeta padre debe existir.")

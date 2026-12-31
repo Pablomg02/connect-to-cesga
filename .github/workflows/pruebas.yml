@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-26.04]
+        os: [ubuntu-24.04, ubuntu-26.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -32,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        imagen: ["debian:12", "debian:13", "fedora:latest"]
+        imagen: ["debian:12", "debian:13", "fedora:44", "fedora:45"]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

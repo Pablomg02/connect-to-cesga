@@ -6,7 +6,7 @@ if command -v apt-get >/dev/null; then
     apt-get install -y --no-install-recommends ca-certificates python3 podman uidmap slirp4netns \
         fuse-overlayfs openssh-client rsync passt
 else
-    dnf install -y python3 podman shadow-utils slirp4netns fuse-overlayfs openssh-clients rsync
+    dnf install -y python3 podman shadow-utils util-linux slirp4netns fuse-overlayfs openssh-clients rsync
     rpm --setcaps shadow-utils
 fi
 useradd --create-home --shell /bin/sh prueba
