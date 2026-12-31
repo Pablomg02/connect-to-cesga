@@ -33,6 +33,7 @@ Ejecuta `python3 "${CLAUDE_SKILL_DIR}/scripts/ft3.py" ACCION` sustituyendo ACCIO
 | `cuota` | Ver espacio y número de archivos con myquota |
 | `cola` | Ver los trabajos del usuario y la causa de espera |
 | `resumen` | Combinar las cuatro consultas anteriores en una llamada |
+| `consumo` | Sumar las horas de núcleo de los trabajos propios de hoy, 7 y 30 días. No incluye los núcleos bloqueados por la memoria |
 | `particiones` | Ver tiempos y estado global de las particiones |
 | `modulos` | Buscar PyTorch y CUDA en el árbol cargado por la consulta SSH. Si falta PyTorch, consulta la nota de `cesga/2025` en [Slurm y datos](references/trabajos.md) |
 | `rutas` | Resolver las rutas remotas HOME, STORE y LUSTRE |
@@ -51,9 +52,10 @@ Lee [Slurm, RL y datos](references/trabajos.md) cuando se pidan recursos, transf
 ### Lanzar y seguir
 
 1. Simula con `cesga lanzar ID [SCRIPT] --tope HORAS`. Muestra las directivas y el gasto máximo en horas de núcleo, incluidos los núcleos que bloquea la memoria pedida. No envía nada. Si la memoria encarece el trabajo, dilo y propón ajustarla a lo que necesita.
-2. Enseña al usuario ese gasto y pide su autorización. El tope lo fija el usuario. No lo elijas ni lo subas por tu cuenta, y no dividas un trabajo para esquivarlo. Si autorizó un total para varios envíos, lleva la suma, porque la orden solo comprueba cada envío.
-3. Con esa autorización, repite la misma orden con `--aplicar`. `--repetir` lanza otro trabajo desde la misma carpeta y necesita su propia autorización.
-4. Si el envío queda sin confirmar, mira `cesga cola` y avisa al usuario. No borres la marca ni repitas el envío por tu cuenta.
-5. Consulta con `cesga trabajo ID`, sin bucles cortos. Recoge con `cesga bajar ID CARPETA --solo SUBCARPETA`.
+2. Enseña al usuario ese gasto y pide su autorización. El tope lo fija el usuario. No lo elijas ni lo subas por tu cuenta, y no dividas un trabajo para esquivarlo. Si autorizó un total para varios envíos, lleva la suma con ayuda de `cesga consumo`, porque la orden solo comprueba cada envío.
+3. **Prueba una tarea antes de lanzar el resto.** Si el trabajo es un array, envía primero una con `--array 0`, con el mismo script, código y tamaño que el envío real. Otra prueba más pequeña o anterior a un cambio de código no sirve. Comprueba con `cesga trabajo ID` que escribe resultados y solo entonces lanza las demás, por ejemplo con `--array 1-9 --repetir`. Pide la autorización para las dos partes a la vez. Si la tarea sigue sin escribir cuando ya debería, no lances más y avisa al usuario, que decide si la cancela.
+4. Con esa autorización, repite la misma orden con `--aplicar`. `--repetir` lanza otro trabajo desde la misma carpeta y necesita su propia autorización.
+5. Si el envío queda sin confirmar, mira `cesga cola` y avisa al usuario. No borres la marca ni repitas el envío por tu cuenta.
+6. Consulta con `cesga trabajo ID`, sin bucles cortos. Muestra también los últimos archivos modificados y su tamaño. Recoge con `cesga bajar ID CARPETA --solo SUBCARPETA`.
 
 Usa estas órdenes en lugar de ejecutar `sbatch` por una conexión SSH propia, que no comprueba el tope. El ayudante no ejecuta scancel. Preparar un trabajo no autoriza a enviarlo, modificar datos, instalar software, crear claves, cancelar trabajos ni consumir cuota. Para acciones adicionales sigue el alcance solicitado por el usuario, controla recursos y destino, y verifica el resultado. No hagas cálculos en nodos de acceso.

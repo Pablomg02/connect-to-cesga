@@ -122,6 +122,7 @@ Comprueba que el estado es `COMPLETED` y revisa `prueba-NÚMERO.out` y `resultad
 - `cesga lanzar ID [SCRIPT] --tope HORAS` multiplica los núcleos reservados por las tareas del array y por el tiempo de `--time`. Si el resultado supera el tope, no envía nada, tampoco con `--aplicar`. El tope se aplica a cada envío, no a la suma de todos.
 - La memoria también cuenta. Según la [política del CESGA](https://www.cesga.es/comunidad/solicitud-de-servicios/politica-general-uso-computacion/), si un trabajo pide 1 núcleo y toda la memoria de un nodo, se contabilizan todos los núcleos de ese nodo. En los nodos normales hay algo menos de 4 GB por núcleo. El cálculo reparte la memoria en proporción y toma el tipo de nodo más desfavorable, así que es una estimación por arriba y no la factura del centro. Con `--mem` en varios nodos puede pasarse bastante. Ahí conviene `--mem-per-cpu`.
 - El script tiene que estar en la raíz de la carpeta y fijar `#SBATCH --time` y `--mem` o `--mem-per-cpu`. No se admiten `--mem-per-gpu`, `--exclusive`, `--wait`, rangos de nodos ni trabajos heterogéneos. El trabajo no se vuelve a encolar solo si falla un nodo, para que no gaste dos veces.
+- Si el script es un array, `--array 0` lanza solo esa tarea. Sirve para comprobar que escribe resultados antes de gastar en las demás, que se lanzan después con `--array 1-9 --repetir`. Solo admite tareas que ya estén en el script, y el gasto se calcula con las elegidas.
 - Una carpeta que ya lanzó un trabajo no lanza otro sin `--repetir`. Si se corta la conexión durante el envío, la carpeta queda bloqueada hasta que compruebes con `cesga cola` si el trabajo existe.
 - El tope no controla lo que haga el propio script, por ejemplo si llama a `sbatch`. Léelo antes de autorizarlo.
 
@@ -157,7 +158,9 @@ El ayudante solo lanza trabajos con `--aplicar` y un tope de horas, y Claude tie
 | `cesga limites` / `cesga cuota` | Consultar batchlim o myquota |
 | `cesga cola` / `cesga particiones` | Ver trabajos propios o estado global |
 | `cesga lanzar ID [SCRIPT] --tope HORAS` | Calcular el gasto máximo y simular. Con `--aplicar`, enviar |
-| `cesga trabajo ID` | Ver estado, uso y registro del último trabajo de esa carpeta |
+| `cesga lanzar ID --array 0 --tope HORAS` | Lo mismo, solo con esa tarea del array |
+| `cesga trabajo ID` | Ver estado, uso, últimos archivos y registro del último trabajo de esa carpeta |
+| `cesga consumo` | Sumar tus horas de núcleo de hoy, 7 y 30 días, sin los núcleos bloqueados por la memoria |
 | `cesga subir CARPETA ID` / `cesga bajar ID CARPETA` | Simular una copia. Con `--aplicar`, copiar |
 | `cesga rutas` / `cesga modulos` | Consultar directorios o versiones de PyTorch y CUDA |
 | `cesga limites --portal` | Imprimir el comando para la terminal web sin conexión local |

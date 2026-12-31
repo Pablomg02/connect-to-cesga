@@ -223,6 +223,57 @@ esac""")
         self.remote("lanzar", "nohay", "--tope", "45", "--aplicar", status=1)
         self.assertEqual(len(self.sent()), 2)
 
+    def test_launch_some_tasks(self):
+        folder = self.slurm(self.LOTE.replace("0-3", "0-3%2"))
+        # Una sola tarea cabe en un tope en el que no cabe el array entero.
+        self.remote("lanzar", "sim01", "--tope", "11", "--aplicar", status=1)
+        out = self.remote("lanzar", "sim01", "--array", "0", "--tope", "11", "--aplicar")
+        self.assertIn("32 núcleos × 1 tareas × 20 min = 10.667 horas", out)
+        self.assertIn("Solo las tareas 0 de 0-3%2", out)
+        self.remote("lanzar", "sim01", "--array", "1-3", "--tope", "31", "--repetir", "--aplicar", status=1)
+        self.remote("lanzar", "sim01", "--array", "1-3", "--tope", "32", "--aplicar", status=1)
+        self.remote("lanzar", "sim01", "--array", "1-3", "--tope", "32", "--repetir", "--aplicar")
+        self.remote("lanzar", "sim01", "--array", "1-3%1", "--tope", "32", "--repetir", "--aplicar")
+        self.assertEqual([line.split()[4] for line in self.sent()], ["--array=0%2", "--array=1-3%2", "--array=1-3%1"])
+        for tasks in ("4", "0-4", "", "$(id)", "0 --exclusive"):
+            self.remote("lanzar", "sim01", f"--array={tasks}", "--tope", "99", "--repetir", "--aplicar", status=1)
+        (folder / "lote.sbatch").write_text(self.LOTE.replace("#SBATCH --array=0-3\n", ""))
+        self.remote("lanzar", "sim01", "--array", "0", "--tope", "99", "--repetir", "--aplicar", status=1)
+        self.remote("trabajo", "sim01", "--array", "0", status=2)
+        self.assertEqual(len(self.sent()), 3)
+
+    @unittest.skipUnless(platform.system() == "Linux", "Las consultas usan date y find de GNU, como FT3")
+    def test_usage_and_progress(self):
+        def day(ago):
+            return subprocess.check_output(["date", "-d", f"{ago} days ago", "+%FT12:00:00"], text=True).strip()
+        rows = "\n".join([f"{day(0)}|3600", f"{day(0)}|1800", f"{day(6)}|3600", f"{day(7)}|7200", f"{day(29)}|3600",
+                          f"{day(30)}|360000", "Unknown|0", "|"])
+        self.stub("sacct", f"cat <<'E'\n{rows}\nE")
+        out = subprocess.check_output(["bash", "-c", ft3.QUERIES["consumo"]], text=True)
+        self.assertIn("hoy: 1.50\n  últimos 7 días: 2.50\n  últimos 30 días: 5.50\n", out)
+        self.stub("sacct", "exit 1")
+        self.assertNotEqual(subprocess.run(["bash", "-c", ft3.QUERIES["consumo"]], capture_output=True).returncode, 0)
+
+        folder = self.slurm(self.LOTE)
+        self.remote("lanzar", "sim01", "--tope", "45", "--aplicar")
+        self.stub("squeue", "exit 0")
+        self.stub("sacct", "echo '777_0|RUNNING|0:0|90|32|00:00:00|'")
+        old = 1.7e9
+        for name, text, when in [("res/a.out", "", None), ("res/b.json", "x" * 2048, old), ("venv/lib/c.py", "x", None),
+                                 ("res/__pycache__/d.pyc", "x", None), (".oculto/e", "x", None),
+                                 ("entorno/lib/python3/f.py", "x", None)]:
+            path = folder / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+            if when:
+                os.utime(path, (when, when))
+        os.utime(folder / "lote.sbatch", (old - 9, old - 9))
+        out = self.remote("trabajo", "sim01").split("modificados:\n")[1].splitlines()
+        self.assertRegex(out[0], r"^  res/a\.out · 0 B · hace \d s$")
+        self.assertRegex(out[1], r"^  res/b\.json · 2\.0 KB · hace \d+ h$")
+        self.assertRegex(out[2], r"^  lote\.sbatch · ")
+        self.assertIn("No hay ningún registro", out[3])
+
     def test_launch_memory(self):
         # 1 núcleo con toda la memoria de un nodo cuenta como el nodo entero.
         folder = self.slurm("", cores=1)
@@ -271,7 +322,7 @@ esac""")
                                "00:01:17.123": 77, "UNLIMITED": None, "": None}.items():
             self.assertEqual(ft3.seconds(text), expected, text)
         for text, expected in {"0-9": 10, "5": 1, "0-9:2,15%4": 6, "1,1,2": 2}.items():
-            self.assertEqual(ft3.array_size(text), expected, text)
+            self.assertEqual(len(ft3.array_indices(text)), expected, text)
         for line, expected in {"--array=0-3": "0-3", "--array 0-3": "0-3", "--arr=0-3": "0-3", "-a 0-3": "0-3",
                                "-a0-3": "0-3", "-c 4 -a '0-3'": "0-3", "-c 4 # --array=0-3": None,
                                "--comment=a#b --array=0-3": "0-3"}.items():
@@ -280,9 +331,9 @@ esac""")
                      "--nodes=1-4", "--nodes 1-4", "-N1-4", "-N 1-4"):
             with self.assertRaises(SystemExit, msg=line), redirect_stderr(io.StringIO()):
                 ft3.directives(f"#!/bin/bash\n#SBATCH {line}\n")
-        for text in ("0-", "3-1", "0-9:0", "$(id)"):
+        for text in ("0-", "3-1", "0-9:0", "$(id)", "", "٣"):
             with self.assertRaises(SystemExit, msg=text), redirect_stderr(io.StringIO()):
-                ft3.array_size(text)
+                ft3.array_indices(text)
         for text in ("./sim\n#SBATCH --array=0-9", "#PBS -J 0-9", "#SLURM --array=0-9"):
             with self.assertRaises(SystemExit, msg=text), redirect_stderr(io.StringIO()):
                 ft3.directives(f"#!/bin/bash\n{text}\n")

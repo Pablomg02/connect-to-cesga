@@ -24,6 +24,12 @@ QUERIES = {
     "cola": """squeue -u "$(id -un)" -o '%.18i %.9P %.10T %.10M %.10l %.4C %R'""",
     "particiones": """sinfo -s -o '%P %a %l %F'""",
     "rutas": """printf 'HOME=%s\\nSTORE=%s\\nLUSTRE=%s\\n' "$HOME" "$STORE" "$LUSTRE" """.strip(),
+    # Suma lo asignado a cada trabajo propio según el día en que empezó.
+    "consumo": """(datos=$(sacct -X -n -P -S "$(date -d '29 days ago' +%F)" --format=Start,CPUTimeRAW) && printf '%s\\n' "$datos" |
+LC_ALL=C awk -F'|' -v hoy="$(date +%F)" -v semana="$(date -d '6 days ago' +%F)" -v mes="$(date -d '29 days ago' +%F)" '
+$1 ~ /^[0-9]/ { h = $2 / 3600; if ($1 >= mes) m += h; if ($1 >= semana) s += h; if ($1 >= hoy) d += h }
+END { printf "Horas de núcleo asignadas a tus trabajos\\n  hoy: %.2f\\n  últimos 7 días: %.2f\\n  últimos 30 días: %.2f\\n", d, s, m
+print "No incluye los núcleos bloqueados por la memoria." }')""",
     "modulos": "module spider pytorch 2>&1 && module spider cuda 2>&1",
 }
 QUERIES["resumen"] = " && ".join(QUERIES[k] for k in ("comprobar","limites","cuota","cola"))
@@ -263,9 +269,9 @@ def seconds(text):
     return int(match[1] or 0) * 86400 + parts[0] * 3600 + parts[1] * 60 + parts[2]
 
 
-def array_size(text):
-    """Número de tareas de un --array, por ejemplo 0-9:2,15%4."""
-    if not re.fullmatch(r"\d+(-\d+(:\d+)?)?(,\d+(-\d+(:\d+)?)?)*(%\d+)?", text):
+def array_indices(text):
+    """Tareas de un --array, por ejemplo 0-9:2,15%4."""
+    if not re.fullmatch(r"\d+(-\d+(:\d+)?)?(,\d+(-\d+(:\d+)?)?)*(%\d+)?", text, re.ASCII):
         fail(f"No se entiende --array={text}.")
     indices = set()
     for part in text.split("%")[0].split(","):
@@ -274,7 +280,7 @@ def array_size(text):
         if last < first or step < 1 or last > 10**6:
             fail(f"Rango no válido en --array={text}.")
         indices.update(range(first, last + 1, step))
-    return len(indices)
+    return indices
 
 
 def megabytes(text):
@@ -396,8 +402,19 @@ def launch(args):
     options = f"--no-requeue --time={found['time']} --{kind}={found[kind]}"
     tasks = 1
     if "array" in found:
-        tasks = array_size(found["array"])
+        indices = array_indices(found["array"])
+        if args.array is not None:
+            chosen_tasks = array_indices(args.array)
+            if not chosen_tasks <= indices:
+                fail(f"--array solo puede elegir tareas del script, que son {found['array']}.")
+            shown.append(f"Solo las tareas {args.array} de {found['array']}")
+            # Conserva el máximo de tareas simultáneas que fija el script.
+            throttle = "" if "%" in args.array else "".join(found["array"].partition("%")[1:])
+            found["array"], indices = args.array + throttle, chosen_tasks
+        tasks = len(indices)
         options += f" --array={found['array']}"
+    elif args.array is not None:
+        fail("El script no tiene #SBATCH --array, así que no hay tareas que elegir.")
     resp = ask(f"cd {folder} || exit 20; {CLEAN}; sbatch --test-only {options} {script} 2>&1")
     match = re.search(r"using (\d+) processors on nodes ([\w\[\],.-]+) in partition ([\w-]+)", resp.stdout, re.ASCII)
     if resp.returncode or not match:
@@ -463,6 +480,22 @@ def size(text):
     return float(match[1]) * 1024 ** " KMGT".index(match[2] or " ") if match else 0
 
 
+def progress(folder):
+    """Últimos archivos escritos en la carpeta. Un resultado vacío o parado se ve aquí."""
+    # Tres niveles bastan para los resultados y evitan recorrer un entorno de Python completo.
+    resp = ask(f"""cd {folder} && date +%s && find . -maxdepth 3 \\( -name '.?*' -o -name __pycache__ -o -name node_modules \\
+-o -name venv \\) -prune -o -type f -printf '%T@|%s|%P\\n' 2>/dev/null | sort -rn | head -n 5""")
+    now, *lines = clean_text(resp.stdout).splitlines() or [""]
+    rows = [line.split("|", 2) for line in lines if re.fullmatch(r"\d+(\.\d+)?\|\d+\|.+", line, re.ASCII)]
+    if not rows or not now.isdigit():
+        return
+    print("Últimos archivos modificados:")
+    for when, length, name in rows:
+        age, length = max(0, int(now) - int(float(when))), int(length)
+        age = f"{age} s" if age < 120 else f"{age // 60} min" if age < 7200 else f"{age // 3600} h"
+        print(f"  {name} · {f'{length} B' if length < 1024 else f'{length / 1024:.1f} KB'} · hace {age}")
+
+
 def job(args):
     """Estado, uso y final del registro del último trabajo lanzado desde una carpeta."""
     folder = remote_dir(args.paths[0])
@@ -506,6 +539,7 @@ def job(args):
     print(f"Horas de los núcleos asignados: {spent / 3600:.3f}. No incluye los bloqueados por la memoria. En trabajos cortos la memoria medida puede quedarse corta.")
     if states["PENDING"]:
         print("Espera:", clean_text(queue).strip())
+    progress(folder)
     key = failed[0][0] if failed and re.fullmatch(r"[\d_]+", failed[0][0]) else last
     log = ask(f"""cd {folder} && f=$(ls -1td -- *{key}* 2>/dev/null | head -n 1) && [ -f "$f" ] &&
 printf '%s\\n' "$f" && tail -n 60 -- "$f" | tail -c 8000""").stdout
@@ -526,6 +560,7 @@ def main():
     parser.add_argument("--aplicar", action="store_true", help="Ejecuta la copia o el envío en vez de simularlos.")
     parser.add_argument("--solo", metavar="SUBCARPETA", help="bajar solo esa subcarpeta. Se puede repetir.")
     parser.add_argument("--tope", type=float, metavar="HORAS", help="lanzar: máximo de horas de núcleo autorizadas.")
+    parser.add_argument("--array", metavar="TAREAS", help="lanzar: solo esas tareas del array del script, por ejemplo 0.")
     parser.add_argument("--repetir", action="store_true", help="lanzar otro trabajo desde una carpeta ya usada.")
     args = parser.parse_args()
     action = args.accion
@@ -535,7 +570,7 @@ def main():
     if (args.tcpt and action != "vpn") or (args.directo and action != "abrir") or (
             args.aplicar and action not in ("subir", "bajar", "lanzar")) or (
             args.solo is not None and action != "bajar") or (
-            (args.tope is not None or args.repetir) and action != "lanzar"):
+            (args.tope is not None or args.repetir or args.array is not None) and action != "lanzar"):
         parser.error("Opción incompatible con la acción solicitada.")
     if args.portal:
         if action not in QUERIES:

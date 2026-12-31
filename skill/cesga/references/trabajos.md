@@ -7,6 +7,45 @@
 3. FT3 puede cargar `cesga/2020` al abrir un canal SSH. Para examinar el árbol más reciente observado, ejecuta `module load cesga/2025 && module -t avail 2>&1 | grep -Ei '^(pytorch|cuda)/'` en una misma shell remota. El 23 de diciembre de 2026 se listaban `pytorch/2.9.0-just-whl` y `cuda/12.9.1`. Verifica las versiones antes de usarlas. Un módulo de ruedas Python disponible no garantiza que PyTorch se pueda importar. El script de un trabajo debe cargar su propio entorno.
 4. Adapta el tiempo a la prueba. El planificador asigna partición y calidad de servicio según recursos. Evita forzar ambas sin motivo. Una ejecución real consume recursos aunque dure poco.
 
+## Que un trabajo no pierda horas
+
+- **Prueba una tarea del envío real.** En un caso real, una prueba corta salió bien, después cambió el código y se lanzaron cuatro tareas de 32 núcleos a la vez. Ninguna escribió resultados y se perdieron 6,4 horas de núcleo. Con una sola tarea habrían sido 1,6. Usa `cesga lanzar ID --array 0 --tope HORAS`.
+- **Escribe cada resultado en cuanto exista.** En Python usa `flush=True`, `f.flush()` o `python3 -u`. Si no, la salida puede quedarse en memoria y el trabajo parece parado.
+- **Haz que se pueda reanudar.** Guarda un resultado por unidad de trabajo y, al empezar, salta los que ya existan.
+- **Usa el disco local para muchos archivos pequeños.** Dentro de un trabajo, FT3 define `$TMPDIR` en `/scratch`. Copia allí el código, sobre todo si compila o guarda caché como numba, y escribe allí los temporales. Copia los resultados a LUSTRE cada cierto tiempo y al terminar, porque ese disco es temporal. `cesga trabajo` no ve lo que aún no se haya copiado.
+- **Compara dentro de la misma máquina.** Los cálculos en coma flotante pueden variar un poco entre procesadores, más con opciones como `fastmath`. Si mezclas FT3 y otro equipo en una comparación, repite algunos casos en los dos y dilo.
+- **Limpia al acabar.** Un entorno de Python con numpy, scipy y numba ocupó unos 10.500 archivos y 491 MB. Propón borrarlo cuando ya no haga falta. No lo borres sin permiso.
+
+Dos medidas que engañan:
+
+- `nproc` devuelve 1 si `OMP_NUM_THREADS=1`, aunque el trabajo tenga más núcleos. Mira `$SLURM_CPUS_PER_TASK`, que existe si el script fija `--cpus-per-task`.
+- FT3 mide la memoria cada 30 segundos. En un trabajo de 25 segundos el informe indicó 308 KB. No recortes `--mem` a partir de una prueba tan corta.
+
+## Python reciente
+
+`python/3.10.8` carga con `cesga/2022` y no con `cesga/2025` (comprobado el 31 de diciembre de 2026). `module spider python/3.10.8` indica qué árbol necesita cada versión.
+
+Para Python 3.12, esta receta funcionó ese día. Descarga e instala dentro de la carpeta del trabajo, sin tocar el resto de la cuenta. Necesita permiso del usuario para instalar. Ejecútala una vez en el nodo de entrada, que tiene acceso a PyPI, desde `$LUSTRE/cesga-ID` y con un `requisitos.txt` con versiones fijas.
+
+```bash
+set -euo pipefail
+module load cesga/2022 python/3.10.8
+export UV_CACHE_DIR="$PWD/uvcache" UV_PYTHON_INSTALL_DIR="$PWD/py" PIP_CACHE_DIR="$PWD/uvcache/pip" UV_LINK_MODE=copy
+python3 -m venv arranque
+arranque/bin/pip -q install uv
+arranque/bin/uv venv -q --python 3.12 entorno
+arranque/bin/uv pip install -q --python entorno/bin/python -r requisitos.txt
+rm -rf "$PWD/uvcache"
+```
+
+En el script del trabajo, evita que se mezcle con el Python de los módulos:
+
+```bash
+module purge >/dev/null 2>&1 || true
+unset PYTHONPATH PYTHONHOME LD_LIBRARY_PATH
+export PATH="$SLURM_SUBMIT_DIR/entorno/bin:$PATH"
+```
+
 ## Validación sin reservar GPU
 
 Para una revisión sin conexión, usa `bash -n prueba.sbatch` y revisa las directivas por separado. Bash trata las líneas `#SBATCH` como comentarios.
