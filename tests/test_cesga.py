@@ -2,6 +2,7 @@
 import importlib.util
 import os
 from pathlib import Path
+import platform
 import shlex
 import shutil
 import subprocess
@@ -68,6 +69,7 @@ class TestCesga(unittest.TestCase):
         copies = list((self.root / ".local/state/connect-to-cesga").glob("*/SKILL.md"))
         self.assertEqual([p.read_text() for p in copies], ["antigua"])
 
+    @unittest.skipUnless(platform.system() == "Linux" and platform.machine() == "x86_64", "La imagen es solo para Linux x86-64")
     def test_no_root_or_mounts(self):
         self.assertIn("--cap-drop=all", ft3.RUNTIME)
         self.assertIn("--security-opt=no-new-privileges", ft3.RUNTIME)

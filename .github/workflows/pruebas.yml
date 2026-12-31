@@ -1,0 +1,61 @@
+name: Pruebas
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Podman de cada versión de Ubuntu, en una máquina virtual con ese sistema.
+  ubuntu:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-26.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y python3 podman uidmap slirp4netns fuse-overlayfs openssh-client rsync
+          sudo modprobe tun
+      - run: sh .github/scripts/probar.sh
+
+  # Podman de otras distribuciones dentro de un contenedor. El núcleo es el del runner de Ubuntu.
+  distribuciones:
+    strategy:
+      fail-fast: false
+      matrix:
+        imagen: ["debian:12", "debian:13", "fedora:latest"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: |
+          sudo modprobe tun
+          docker run --rm --privileged -v "$PWD:/repo:ro" -v casa:/home \
+              "docker.io/library/${{ matrix.imagen }}" sh /repo/.github/scripts/preparar.sh
+
+  # Sin la imagen de VPN, que solo admite Linux x86-64.
+  sin-vpn:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04-arm, macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: |
+          uname -sm; /usr/bin/python3 --version; ssh -V; /usr/bin/rsync --version | head -2
+          /usr/bin/python3 -B -m unittest discover -s tests -v
