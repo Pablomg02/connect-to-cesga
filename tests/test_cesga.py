@@ -184,6 +184,10 @@ case "$1" in
   --test-only) echo 'sbatch: Job 5 to start at 2026-12-31T15:00:00 using {cores} processors on nodes c1 in partition short' >&2 ;;
   *) echo '777;finisterrae3' ;;
 esac""")
+        self.stub("sinfo", """case "$2" in
+  -N) printf 'c1|64|252928\\nc1|64|252928\\n' ;;
+  *) printf '(null)|64|252928\\n(null)|48|184320\\n(null)|64|2059264\\ngpu:a100:8(S:0-1)|64|506880\\n' ;;
+esac""")
         folder = self.lustre / "cesga-sim01"
         folder.mkdir()
         (folder / "lote.sbatch").write_text(script)
@@ -193,7 +197,7 @@ esac""")
         log = self.root / "sbatch.log"
         return [line for line in log.read_text().splitlines() if "--test-only" not in line] if log.exists() else []
 
-    LOTE = "#!/bin/bash\n# nota\n#SBATCH --time=00:20:00 # tope\n#SBATCH --array=0-3\n\nset -e\n./sim\n"
+    LOTE = "#!/bin/bash\n# nota\n#SBATCH --time=00:20:00 # tope\n#SBATCH --array=0-3\n#SBATCH --mem=32G\n\nset -e\n./sim\n"
 
     def test_launch(self):
         folder = self.slurm(self.LOTE)
@@ -205,7 +209,7 @@ esac""")
             self.assertEqual(self.sent(), [])
             self.assertEqual([f.name for f in folder.iterdir()], ["lote.sbatch"])
             self.assertIn("Trabajo 777 enviado", self.remote("lanzar", "sim01", "--tope", "45", "--aplicar"))
-        self.assertEqual(self.sent(), ["--parsable --no-requeue --time=00:20:00 --array=0-3 lote.sbatch"])
+        self.assertEqual(self.sent(), ["--parsable --no-requeue --time=00:20:00 --mem=32G --array=0-3 lote.sbatch"])
         self.assertEqual((folder / ft3.JOBS).read_text(), "777\n")
         self.assertFalse((folder / ft3.LOCK).exists())
         self.assertIn("ya lanzó", self.remote("lanzar", "sim01", "--tope", "45", "--aplicar", status=1))
@@ -218,6 +222,30 @@ esac""")
         self.remote("lanzar", "sim01", "../otro.sbatch", "--tope", "45", "--repetir", "--aplicar", status=1)
         self.remote("lanzar", "nohay", "--tope", "45", "--aplicar", status=1)
         self.assertEqual(len(self.sent()), 2)
+
+    def test_launch_memory(self):
+        # 1 núcleo con toda la memoria de un nodo cuenta como el nodo entero.
+        folder = self.slurm("", cores=1)
+        script = folder / "lote.sbatch"
+
+        def launch(memory, tope, status=0):
+            script.write_text(f"#!/bin/bash\n#SBATCH --time=60\n#SBATCH {memory}\n./sim\n")
+            return self.remote("lanzar", "sim01", "--tope", tope, "--aplicar", status=status)
+        self.assertIn("bloquea hasta 64", launch("--mem=247G", "63", 1))
+        self.assertIn("bloquea hasta 11", launch("--mem-per-cpu 40GB", "10", 1))
+        for memory in ("--job-name=x", "--mem=0", "--mem=mucha", "--mem=4G --mem-per-cpu=4G", "--mem-per-gpu=4G",
+                       "--mem=3000G"):
+            launch(memory, "1000", 1)
+        self.assertEqual(self.sent(), [])
+        self.stub("sinfo", "exit 1")
+        self.assertIn("No se pudo consultar", launch("--mem=4G", "1000", 1))
+        self.assertEqual(self.sent(), [])
+        kinds = {(64, 252928), (48, 184320)}
+        for cores, nodes, found, expected in [
+                (32, 1, {"mem": "32G"}, 32), (1, 1, {"mem": "3G"}, 1), (1, 1, {"mem": "8192"}, 3),
+                (64, 1, {"mem-per-cpu": "3G"}, 64), (32, 2, {"mem-per-cpu": "7500M"}, 63 + 1),
+                (64, 2, {"mem": "1G"}, 64), (16, 2, {"mem": "64G"}, 16 + 2 * 17), (128, 2, {"mem": "247G"}, 128)]:
+            self.assertEqual(ft3.reserved_cores(cores, nodes, kinds, found), expected, found)
 
     def test_launch_uncertain(self):
         folder = self.slurm(self.LOTE)
@@ -278,7 +306,7 @@ E""")
         out = self.remote("trabajo", "sim01")
         self.assertIn("COMPLETED 1, OUT_OF_MEMORY 1, PENDING 1", out)
         self.assertIn("CPU usada 77 % · memoria 2.00 GB", out)
-        self.assertIn("gastadas: 0.039", out)
+        self.assertIn("asignados: 0.039", out)
         # Enseña el registro de la tarea que falló y sin secuencias de control.
         self.assertIn("salida-777_1.out\npaso 11\n", out)
         self.assertTrue(out.endswith("paso 29\nsin memoria\n"), out)

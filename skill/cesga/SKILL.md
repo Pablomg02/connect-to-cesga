@@ -50,7 +50,7 @@ Lee [Slurm, RL y datos](references/trabajos.md) cuando se pidan recursos, transf
 
 ### Lanzar y seguir
 
-1. Simula con `cesga lanzar ID [SCRIPT] --tope HORAS`. Muestra las directivas y el gasto máximo en horas de núcleo. No envía nada.
+1. Simula con `cesga lanzar ID [SCRIPT] --tope HORAS`. Muestra las directivas y el gasto máximo en horas de núcleo, incluidos los núcleos que bloquea la memoria pedida. No envía nada. Si la memoria encarece el trabajo, dilo y propón ajustarla a lo que necesita.
 2. Enseña al usuario ese gasto y pide su autorización. El tope lo fija el usuario. No lo elijas ni lo subas por tu cuenta, y no dividas un trabajo para esquivarlo. Si autorizó un total para varios envíos, lleva la suma, porque la orden solo comprueba cada envío.
 3. Con esa autorización, repite la misma orden con `--aplicar`. `--repetir` lanza otro trabajo desde la misma carpeta y necesita su propia autorización.
 4. Si el envío queda sin confirmar, mira `cesga cola` y avisa al usuario. No borres la marca ni repitas el envío por tu cuenta.

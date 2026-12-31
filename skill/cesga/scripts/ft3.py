@@ -277,8 +277,34 @@ def array_size(text):
     return len(indices)
 
 
+def megabytes(text):
+    match = re.fullmatch(r"(\d+)([KMGT]?)B?", text.upper(), re.ASCII)
+    if not match or not int(match[1]):
+        fail(f"Indica una cantidad de memoria concreta, por ejemplo 4G, en lugar de «{text}».")
+    return math.ceil(int(match[1]) * 1024 ** ("KMGT".index(match[2] or "M") - 1))
+
+
+def reserved_cores(cores, nodes, kinds, found):
+    """Núcleos que cuenta el CESGA: los asignados y los que bloquea la memoria pedida.
+
+    kinds son pares (núcleos, MB) de los nodos posibles. Se toma el más desfavorable.
+    """
+    memory = megabytes(found.get("mem") or found["mem-per-cpu"])
+    fits = [(c, mb) for c, mb in kinds if mb >= memory]
+    if not fits:
+        fail("Ningún nodo de la partición tiene tanta memoria.")
+    if "mem-per-cpu" in found:
+        blocked = max(-(-cores * memory * c // mb) for c, mb in fits)
+        return cores if blocked <= cores else blocked + nodes - 1
+    each = max(-(-memory * c // mb) for c, mb in fits)
+    if nodes == 1:
+        return max(cores, each)
+    # No se sabe cómo se reparten los núcleos entre nodos, así que es una cota superior.
+    return min(cores + nodes * (each - 1), nodes * max(c for c, _ in fits))
+
+
 def directives(text):
-    """Lee --time y --array. Rechaza lo que impediría calcular el gasto máximo."""
+    """Lee --time, --array y la memoria. Rechaza lo que impediría calcular el gasto máximo."""
     found, shown, code = {}, [], False
     for line in text.splitlines():
         if line.startswith(("#SLURM", "#PBS", "#BSUB")):
@@ -307,8 +333,12 @@ def directives(text):
                 # sbatch acepta nombres abreviados.
                 if len(name) > 1 and "array".startswith(name):
                     found["array"] = value
-                elif name == "time":
-                    found["time"] = value
+                elif name in ("time", "mem"):
+                    found[name] = value
+                elif name.startswith("mem-per-c"):
+                    found["mem-per-cpu"] = value
+                elif name.startswith("mem-per-g"):
+                    fail("Usa --mem o --mem-per-cpu en lugar de --mem-per-gpu.")
                 elif name.startswith("exclus") or name == "wait":
                     fail(f"--{name} no está admitido: no permite calcular el gasto o bloquea el envío.")
             elif re.match("-[a-zA-Z]", word):
@@ -358,17 +388,31 @@ def launch(args):
     limit = seconds(found.get("time", ""))
     if not limit:
         fail("El script necesita una línea #SBATCH --time con una duración concreta.")
-    # El tiempo y el array calculados se pasan a sbatch, así que son los que se aplican.
-    options = f"--no-requeue --time={found['time']}"
+    if ("mem" in found) == ("mem-per-cpu" in found):
+        fail("El script necesita #SBATCH --mem o --mem-per-cpu, y solo una de las dos.")
+    # El tiempo, la memoria y el array calculados se pasan a sbatch, así que son los que se aplican.
+    kind = "mem" if "mem" in found else "mem-per-cpu"
+    megabytes(found[kind])
+    options = f"--no-requeue --time={found['time']} --{kind}={found[kind]}"
     tasks = 1
     if "array" in found:
         tasks = array_size(found["array"])
         options += f" --array={found['array']}"
     resp = ask(f"cd {folder} || exit 20; {CLEAN}; sbatch --test-only {options} {script} 2>&1")
-    match = re.search(r"using (\d+) processors", resp.stdout)
+    match = re.search(r"using (\d+) processors on nodes ([\w\[\],.-]+) in partition ([\w-]+)", resp.stdout, re.ASCII)
     if resp.returncode or not match:
         fail("Slurm no aceptó la simulación. No se ha enviado nada.\n" + clean_text(resp.stdout))
-    cores = int(match[1])
+    asked = int(match[1])
+    # Los nodos con GPU solo cuentan si la simulación ha elegido uno.
+    info = ask(f"sinfo -h -N -n '{match[2]}' -o '%N|%c|%m' && sinfo -h -e -p {match[3]} -o '%G|%c|%m'")
+    rows = [line.split("|") for line in info.stdout.splitlines() if re.fullmatch(r"[^|]+\|\d+\+?\|\d+\+?", line)]
+    chosen = {row[0] for row in rows if re.fullmatch(r"[\w.-]+", row[0], re.ASCII)}
+    kinds = {(int(c.rstrip("+")), int(mb.rstrip("+"))) for name, c, mb in rows if name in chosen or name == "(null)"}
+    if info.returncode or not chosen:
+        fail("No se pudo consultar la memoria de los nodos. No se ha enviado nada.")
+    cores = reserved_cores(asked, len(chosen), kinds, found)
+    if cores > asked:
+        print(f"Pide {asked} núcleos, pero la memoria bloquea hasta {cores}. El CESGA cuenta los bloqueados.")
     # Slurm redondea el límite al minuto siguiente.
     hours = cores * tasks * math.ceil(limit / 60) / 60
     print("Directivas:", *shown, sep="\n  ")
@@ -459,7 +503,7 @@ def job(args):
         print(text)
     if len(tasks) > 20:
         print(f"  … y {len(tasks) - 20} más")
-    print(f"Horas de núcleo gastadas: {spent / 3600:.3f}. En trabajos cortos la memoria medida puede quedarse corta.")
+    print(f"Horas de los núcleos asignados: {spent / 3600:.3f}. No incluye los bloqueados por la memoria. En trabajos cortos la memoria medida puede quedarse corta.")
     if states["PENDING"]:
         print("Espera:", clean_text(queue).strip())
     key = failed[0][0] if failed and re.fullmatch(r"[\d_]+", failed[0][0]) else last
