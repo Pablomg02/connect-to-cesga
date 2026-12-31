@@ -374,7 +374,7 @@ def launch(args):
     print("Directivas:", *shown, sep="\n  ")
     print(clean_text(resp.stdout).strip())
     print(f"Gasto máximo: {cores} núcleos × {tasks} tareas × {math.ceil(limit / 60)} min = "
-          f"{hours:.2f} horas de núcleo. Tope: {args.tope:g}.", flush=True)
+          f"{hours:.3f} horas de núcleo. Tope: {args.tope:g}.", flush=True)
     if hours > args.tope:
         fail("Supera el tope. No se ha enviado nada.")
     if not args.aplicar:
@@ -459,13 +459,15 @@ def job(args):
         print(text)
     if len(tasks) > 20:
         print(f"  … y {len(tasks) - 20} más")
-    print(f"Horas de núcleo gastadas: {spent / 3600:.2f}. En trabajos cortos la memoria medida puede quedarse corta.")
+    print(f"Horas de núcleo gastadas: {spent / 3600:.3f}. En trabajos cortos la memoria medida puede quedarse corta.")
     if states["PENDING"]:
         print("Espera:", clean_text(queue).strip())
     key = failed[0][0] if failed and re.fullmatch(r"[\d_]+", failed[0][0]) else last
     log = ask(f"""cd {folder} && f=$(ls -1td -- *{key}* 2>/dev/null | head -n 1) && [ -f "$f" ] &&
-printf '%s\\n' "$f" && tail -n 20 -- "$f" | tail -c 4000""").stdout
-    print("Final del registro " + clean_text(log).strip() if log else "No hay ningún registro con el número del trabajo.")
+printf '%s\\n' "$f" && tail -n 60 -- "$f" | tail -c 8000""").stdout
+    # El CESGA añade al final un informe seff, que taparía la salida del programa.
+    log = re.split(r"\n\*{20,}\n[*\s]*JOB EFFICIENCY REPORT", clean_text(log))[0].strip().splitlines()
+    print("Final del registro " + "\n".join(log[:1] + log[1:][-20:]) if log else "No hay ningún registro con el número del trabajo.")
     return 0
 
 

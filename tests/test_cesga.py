@@ -199,7 +199,7 @@ esac""")
         folder = self.slurm(self.LOTE)
         with patch.dict(os.environ, SBATCH_ARRAY_INX="0-99"):
             out = self.remote("lanzar", "sim01", "--tope", "45")
-            self.assertIn("32 núcleos × 4 tareas × 20 min = 42.67 horas", out)
+            self.assertIn("32 núcleos × 4 tareas × 20 min = 42.667 horas", out)
             self.assertIn("SIMULACIÓN", out)
             self.assertIn("Supera el tope", self.remote("lanzar", "sim01", "--tope", "42", "--aplicar", status=1))
             self.assertEqual(self.sent(), [])
@@ -273,13 +273,15 @@ esac""")
 777_[2-3]|PENDING|0:0|0|4|00:00:00|
 E""")
         (folder / "salida-777_0.out").write_text("bien\n")
-        (folder / "salida-777_1.out").write_text("sin memoria\x1b[2J\n")
+        (folder / "salida-777_1.out").write_text("".join(f"paso {n}\n" for n in range(30)) + "sin memoria\x1b[2J\n\n" + "*" * 77 + "\n*" + " " * 75 +
+                                               "*\n*          JOB EFFICIENCY REPORT (seff 777)          *\nCores: 4\n")
         out = self.remote("trabajo", "sim01")
         self.assertIn("COMPLETED 1, OUT_OF_MEMORY 1, PENDING 1", out)
         self.assertIn("CPU usada 77 % · memoria 2.00 GB", out)
-        self.assertIn("gastadas: 0.04", out)
+        self.assertIn("gastadas: 0.039", out)
         # Enseña el registro de la tarea que falló y sin secuencias de control.
-        self.assertTrue(out.endswith("salida-777_1.out\nsin memoria\n"), out)
+        self.assertIn("salida-777_1.out\npaso 11\n", out)
+        self.assertTrue(out.endswith("paso 29\nsin memoria\n"), out)
 
     @unittest.skipUnless(shutil.which("rsync"), "Falta rsync")
     def test_partial_download(self):
