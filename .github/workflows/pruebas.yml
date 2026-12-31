@@ -41,7 +41,7 @@ jobs:
           persist-credentials: false
       - run: |
           sudo modprobe tun
-          docker run --rm --privileged -v "$PWD:/repo:ro" -v casa:/home \
+          docker run --rm --privileged -v "$PWD:/repo:ro" -v casa:/home -v temporal:/var/tmp \
               "docker.io/library/${{ matrix.imagen }}" sh /repo/.github/scripts/preparar.sh
 
   # Sin la imagen de VPN, que solo admite Linux x86-64.

@@ -30,6 +30,23 @@ El instalador coloca una copia de la skill en `~/.claude/skills/cesga` y un enla
 
 `cesga construir` descarga la imagen base y el cliente, comprueba el SHA-256 de snx-rs y realiza una prueba de TUN dentro de un contenedor sin red. Para repetir solo esa prueba, ejecuta `cesga verificar`. Ninguna de las dos órdenes requiere credenciales del CESGA. El éxito de esta prueba todavía no acredita una conexión al centro.
 
+## Dónde funciona
+
+La conexión completa, con VPN y sesión SSH en FT3, solo se ha probado en **Ubuntu 26.04 x86-64**. Las demás filas indican hasta dónde llegan las pruebas.
+
+| Sistema | Estado | Qué se ha comprobado |
+|---|---|---|
+| Ubuntu 26.04 x86-64 (Podman 5.7) | Probado | Uso real con el CESGA y pruebas automáticas |
+| Ubuntu 24.04 x86-64 (Podman 4.9) | Debería funcionar | Pruebas automáticas, sin conectar al CESGA |
+| Debian 12 y 13, Fedora 44, x86-64 (Podman 4.3, 5.4 y 5.8) | Debería funcionar | Pruebas automáticas dentro de un contenedor, sin conectar al CESGA |
+| WSL2 con una de esas distribuciones | Sin probar | Nada. Requiere Podman rootless y `/dev/net/tun` |
+| Linux ARM64 y macOS | Sin la VPN de esta herramienta | Pruebas locales sin conexión. `cesga abrir --directo` necesita una red autorizada o la VPN del sistema |
+| Ubuntu 22.04 | La VPN no funciona | Su Podman 3.4 no puede construir la imagen |
+| Podman 6, incluido en Fedora 45 | La VPN no funciona | Podman 6 retiró `slirp4netns`, que usa `cesga vpn` |
+| Windows sin WSL | No funciona | Usa el [portal web](https://portalusuarios.cesga.es/tools/web_ssh) |
+
+Las [pruebas automáticas](https://github.com/Pablomg02/connect-to-cesga/actions/workflows/pruebas.yml) instalan la herramienta, construyen la imagen, comprueban TUN y la salida a Internet, y arrancan `cesga vpn` hasta que pide el usuario. No inician sesión ni contactan con el CESGA. En ARM64 y macOS solo ejecutan las pruebas locales.
+
 ## Conectarte desde casa
 
 **Terminal A · VPN**. Ejecuta lo siguiente y mantén la terminal abierta.
