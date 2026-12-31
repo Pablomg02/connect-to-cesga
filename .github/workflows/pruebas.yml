@@ -32,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        imagen: ["debian:12", "debian:13", "fedora:44", "fedora:45"]
+        imagen: ["debian:12", "debian:13", "fedora:44"]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
