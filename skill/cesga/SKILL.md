@@ -1,6 +1,6 @@
 ---
 name: cesga
-description: Acceder al CESGA desde Claude Code local, conectar con FinisTerrae III (FT3) con Podman y SSH o con el portal, consultar cuotas, límites, módulos y trabajos propios de Slurm, y preparar y copiar experimentos de IA o RL sin lanzarlos por defecto.
+description: Acceder al CESGA desde Claude Code local, conectar con FinisTerrae III (FT3) con Podman y SSH o con el portal, consultar cuotas, límites, módulos y trabajos propios de Slurm, y preparar, copiar, lanzar con un tope de horas autorizado y seguir experimentos de IA o RL. No lanza nada por defecto.
 ---
 
 # CESGA · FinisTerrae III
@@ -11,7 +11,7 @@ Responde en el idioma del usuario. Identifica si pide ayuda, una consulta real o
 
 ## Uso de cuota
 
-Por defecto, prepara y revisa los experimentos en local. Si el usuario pide parar, no hagas nuevas consultas al centro ni continúes con pruebas. Si pide validar recursos sin gastar horas de cálculo, distingue la revisión local de la [simulación con Slurm](references/trabajos.md). Solo la segunda contacta con FT3. Nunca conviertas una simulación en un envío real. Reserva recursos mediante `sbatch`, `srun`, `salloc` o `compute` únicamente cuando el usuario autorice la ejecución y su alcance.
+Por defecto, prepara y revisa los experimentos en local. Si el usuario pide parar, no hagas nuevas consultas al centro ni continúes con pruebas. Si pide validar recursos sin gastar horas de cálculo, distingue la revisión local de la [simulación con Slurm](references/trabajos.md). Solo la segunda contacta con FT3. Nunca conviertas una simulación en un envío real. Reserva recursos mediante `sbatch`, `srun`, `salloc` o `compute` únicamente cuando el usuario autorice la ejecución y su alcance. Para enviar usa [`lanzar`](#lanzar-y-seguir) con el tope que indique.
 
 ## Conectar
 
@@ -48,4 +48,12 @@ Usa [el portal](https://portalusuarios.cesga.es/) con el navegador autorizado si
 
 Lee [Slurm, RL y datos](references/trabajos.md) cuando se pidan recursos, transferencias o entrenamientos. Para transferencias elige una carpeta dedicada y un identificador nuevo. Simula primero con `cesga subir CARPETA ID` o `cesga bajar ID CARPETA`. Revisa la lista y el sentido de la copia. Usa `--aplicar` solo si el usuario ha autorizado esa transferencia. No incluyas credenciales, configuraciones privadas ni datos personales. No copies el directorio de usuario completo ni la configuración de Claude.
 
-El ayudante no ejecuta sbatch ni scancel. Preparar un trabajo no autoriza a enviarlo, modificar datos, instalar software, crear claves, cancelar trabajos ni consumir cuota. Para acciones adicionales sigue el alcance solicitado por el usuario, controla recursos y destino, y verifica el resultado. No hagas cálculos en nodos de acceso.
+### Lanzar y seguir
+
+1. Simula con `cesga lanzar ID [SCRIPT] --tope HORAS`. Muestra las directivas y el gasto máximo en horas de núcleo. No envía nada.
+2. Enseña al usuario ese gasto y pide su autorización. El tope lo fija el usuario. No lo elijas ni lo subas por tu cuenta, y no dividas un trabajo para esquivarlo. Si autorizó un total para varios envíos, lleva la suma, porque la orden solo comprueba cada envío.
+3. Con esa autorización, repite la misma orden con `--aplicar`. `--repetir` lanza otro trabajo desde la misma carpeta y necesita su propia autorización.
+4. Si el envío queda sin confirmar, mira `cesga cola` y avisa al usuario. No borres la marca ni repitas el envío por tu cuenta.
+5. Consulta con `cesga trabajo ID`, sin bucles cortos. Recoge con `cesga bajar ID CARPETA --solo SUBCARPETA`.
+
+Usa estas órdenes en lugar de ejecutar `sbatch` por una conexión SSH propia, que no comprueba el tope. El ayudante no ejecuta scancel. Preparar un trabajo no autoriza a enviarlo, modificar datos, instalar software, crear claves, cancelar trabajos ni consumir cuota. Para acciones adicionales sigue el alcance solicitado por el usuario, controla recursos y destino, y verifica el resultado. No hagas cálculos en nodos de acceso.

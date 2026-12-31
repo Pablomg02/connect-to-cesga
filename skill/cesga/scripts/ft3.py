@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Conecta con FinisTerrae III desde Linux mediante Podman y OpenSSH."""
 import argparse
+from collections import Counter
+import math
 import os
 import platform
 from pathlib import Path
@@ -174,14 +176,36 @@ def tunnel_check():
     return subprocess.run(PROXY + ["check"], stdin=subprocess.DEVNULL, timeout=15).returncode
 
 
+def ask(command, timeout=60):
+    return subprocess.run(MUX + ["-n", HOST, command], capture_output=True, text=True,
+                          errors="replace", timeout=timeout)
+
+
+def remote_dir(run):
+    """Ruta de $LUSTRE/cesga-ID. Solo contiene caracteres seguros para la shell remota."""
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}", run):
+        fail("El identificador debe tener 1-63 letras ASCII, números, guiones o guiones bajos.")
+    resp = ask(r'''printf "CESGA_PATH=%s\n" "$LUSTRE"''', 20)
+    lines = [line[11:] for line in resp.stdout.splitlines() if line.startswith("CESGA_PATH=")]
+    if resp.returncode or len(lines) != 1 or not re.fullmatch(r"/[A-Za-z0-9_./-]+", lines[0]):
+        fail("No se pudo determinar una ruta remota LUSTRE válida. Comprueba cesga rutas.")
+    base = Path(lines[0])
+    if not base.name or ".." in base.parts:
+        fail("Ruta LUSTRE inesperada.")
+    return str(base / ("cesga-" + run))
+
+
 def transfer(args):
-    """Copia a una carpeta nueva. Sin --aplicar ni siquiera crea directorios."""
+    """Copia a una carpeta nueva. Sin --aplicar ni siquiera crea directorios.
+
+    bajar --solo puede repetirse sobre la misma carpeta, que queda marcada con su origen.
+    """
     if not shutil.which("rsync"):
         fail("Falta rsync local.")
     upload = args.accion == "subir"
     local, run = args.paths if upload else reversed(args.paths)
-    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}", run):
-        fail("El identificador debe tener 1-63 letras ASCII, números, guiones o guiones bajos.")
+    if args.solo is not None and not re.fullmatch(r"\w[\w.-]*(/\w[\w.-]*)*", args.solo, re.ASCII):
+        fail("--solo admite una subcarpeta relativa, por ejemplo resultados o resultados/cache.")
     path = Path(local).expanduser()
     if path.is_symlink() or not path.name or (not local.strip()):
         fail("Indica una carpeta concreta, sin enlaces simbólicos.")
@@ -189,26 +213,26 @@ def transfer(args):
     home = Path.home().resolve()
     if upload and (not path.is_dir() or path == home or path in home.parents):
         fail("Selecciona una carpeta dedicada al experimento.")
-    if not upload and (path.exists() or not path.parent.is_dir()):
-        fail("El destino local debe ser nuevo y su carpeta padre debe existir.")
-    query = r'''printf "CESGA_PATH=%s\n" "$LUSTRE"'''
-    resp = subprocess.run(MUX + ["-n", HOST, query], capture_output=True, text=True, timeout=20)
-    lines = [line[11:] for line in resp.stdout.splitlines() if line.startswith("CESGA_PATH=")]
-    if resp.returncode or len(lines) != 1 or not re.fullmatch(r"/[A-Za-z0-9_./-]+", lines[0]):
-        fail("No se pudo determinar una ruta remota LUSTRE válida. Comprueba cesga rutas.")
-    base = Path(lines[0])
-    if not base.name or ".." in base.parts:
-        fail("Ruta LUSTRE inesperada.")
-    remote = str(base / ("cesga-" + run))
+    origin = path / ".cesga-origen"
+    source = f"{run}/{args.solo}\n"
+    again = bool(args.solo) and origin.is_file() and origin.read_text() == source
+    if not upload and not again and (path.exists() or not path.parent.is_dir()):
+        fail("El destino local debe ser nuevo y su carpeta padre debe existir." +
+             (" Solo se puede repetir sobre una carpeta creada con el mismo ID y --solo." if args.solo else ""))
+    remote = remote_dir(run)
     if upload:
         check = f"test ! -e {remote} && test ! -L {remote}"
         if args.aplicar:
             check += f" && mkdir -m 700 -- {remote}"
         if subprocess.run(MUX + ["-n", HOST, check], timeout=20).returncode:
             fail("No se puede reservar el destino remoto. Comprueba la conexión y usa un identificador nuevo.")
-    elif args.aplicar:
+    elif args.aplicar and not again:
         path.mkdir(mode=0o700)
-    opts = ["rsync", "-rt", "--itemize-changes", "--stats", "--ignore-existing", "--no-links",
+        if args.solo:
+            origin.write_text(source)
+    # --update trae lo nuevo y lo cambiado en FT3, y respeta lo modificado después en local.
+    opts = ["rsync", "-rt", "--itemize-changes", "--stats", "--no-links",
+            "--update" if args.solo else "--ignore-existing",
             "-e", shlex.join(MUX)]
     for pattern in (".*", "*.pem", "*.key", "*.p12", "*.pfx", "id_*", "credentials*", "secrets*",
                     "__pycache__", "node_modules", "venv"):
@@ -216,7 +240,7 @@ def transfer(args):
     if not args.aplicar:
         print("SIMULACIÓN. Revisa la lista y añade --aplicar solo si procede.", flush=True)
         opts.append("--dry-run")
-    paths = [str(path) + "/", HOST + ":" + remote + "/"]
+    paths = [str(path) + "/", HOST + ":" + remote + (f"/{args.solo}/" if args.solo else "/")]
     if not upload:
         paths.reverse()
     print(" → ".join(paths), flush=True)
@@ -226,21 +250,246 @@ def transfer(args):
     return 0
 
 
+def seconds(text):
+    """Duración con formato de Slurm: M, M:S, H:M:S, D-H, D-H:M o D-H:M:S."""
+    match = re.fullmatch(r"(?:(\d+)-)?(\d+(?::\d+){0,2})(?:\.\d+)?", text)
+    if not match:
+        return None
+    parts = [int(n) for n in match[2].split(":")]
+    if match[1] is not None:
+        parts += [0] * (3 - len(parts))
+    elif len(parts) < 3:
+        parts = [0] + parts + [0] * (2 - len(parts))
+    return int(match[1] or 0) * 86400 + parts[0] * 3600 + parts[1] * 60 + parts[2]
+
+
+def array_size(text):
+    """Número de tareas de un --array, por ejemplo 0-9:2,15%4."""
+    if not re.fullmatch(r"\d+(-\d+(:\d+)?)?(,\d+(-\d+(:\d+)?)?)*(%\d+)?", text):
+        fail(f"No se entiende --array={text}.")
+    indices = set()
+    for part in text.split("%")[0].split(","):
+        first, last, step = re.fullmatch(r"(\d+)(?:-(\d+)(?::(\d+))?)?", part).groups()
+        first, last, step = int(first), int(last or first), int(step or 1)
+        if last < first or step < 1 or last > 10**6:
+            fail(f"Rango no válido en --array={text}.")
+        indices.update(range(first, last + 1, step))
+    return len(indices)
+
+
+def directives(text):
+    """Lee --time y --array. Rechaza lo que impediría calcular el gasto máximo."""
+    found, shown, code = {}, [], False
+    for line in text.splitlines():
+        if line.startswith(("#SLURM", "#PBS", "#BSUB")):
+            fail("sbatch también interpreta las líneas #SLURM, #PBS y #BSUB. Usa solo #SBATCH.")
+        if not line.startswith("#SBATCH"):
+            code |= bool(line.strip()) and not line.startswith("#")
+            continue
+        if code:
+            fail("Hay líneas #SBATCH después de la primera orden. Slurm las ignora. Muévelas al principio.")
+        try:
+            words = shlex.split(line[7:])
+        except ValueError:
+            fail(f"No se entiende la directiva: {line}")
+        # Para sbatch solo hay comentario si # empieza una palabra, no en a#b.
+        words = words[:next((i for i, word in enumerate(words) if word.startswith("#")), None)]
+        shown.append(" ".join(words))
+        for i, word in enumerate(words):
+            following = words[i + 1] if i + 1 < len(words) else ""
+            if word.lower() in ("hetjob", "packjob"):
+                fail("Los trabajos heterogéneos no están admitidos.")
+            if re.match(r"(--nodes=?|-N)\d*-", word) or (word in ("--nodes", "-N") and "-" in following):
+                fail("Fija un número exacto de nodos. Con un rango, el gasto puede cambiar.")
+            if word.startswith("--"):
+                name, equals, value = word[2:].partition("=")
+                value = value if equals else following
+                # sbatch acepta nombres abreviados.
+                if len(name) > 1 and "array".startswith(name):
+                    found["array"] = value
+                elif name == "time":
+                    found["time"] = value
+                elif name.startswith("exclus") or name == "wait":
+                    fail(f"--{name} no está admitido: no permite calcular el gasto o bloquea el envío.")
+            elif re.match("-[a-zA-Z]", word):
+                if word[1] in "at":
+                    found["array" if word[1] == "a" else "time"] = word[2:] or following
+                elif word[1] == "W" or (word[1] in "HhIkOQsvV" and len(word) > 2):
+                    fail(f"Opción no admitida: {word}. Escribe cada opción por separado y no uses -W.")
+    return found, shown
+
+
+JOBS, LOCK = ".cesga-trabajos", ".cesga-enviando"
+# Las variables SBATCH_* tienen prioridad sobre el script y podrían cambiar el gasto.
+CLEAN = r'''for v in $(env | sed -n 's/^\(SBATCH_[A-Z0-9_]*\)=.*/\1/p'); do unset "$v"; done'''
+
+
+def job_state(folder):
+    """Trabajos registrados por lanzar y si quedó un envío a medias."""
+    resp = ask(f"cd {folder} && {{ cat {JOBS} 2>/dev/null; test ! -e {LOCK} || echo A_MEDIAS; }}")
+    if resp.returncode:
+        fail(f"No se puede leer {folder}. Comprueba el identificador y la conexión.")
+    lines = resp.stdout.split()
+    return [line for line in lines if re.fullmatch(r"\d+", line)], "A_MEDIAS" in lines
+
+
+def launch(args):
+    """Calcula el gasto máximo y simula. Solo envía con --aplicar y dentro del tope."""
+    if args.tope is None or not math.isfinite(args.tope) or args.tope <= 0:
+        fail("Indica --tope con las horas de núcleo autorizadas, por ejemplo --tope 45.", 2)
+    folder = remote_dir(args.paths[0])
+    previous, halfway = job_state(folder)
+    if halfway:
+        fail(f"Hay un envío sin confirmar. Mira cesga cola. Si el trabajo no está, borra {folder}/{LOCK} en FT3.")
+    if previous and not args.repetir:
+        fail(f"Esta carpeta ya lanzó el trabajo {previous[-1]}. Para lanzar otro añade --repetir.")
+    script = args.paths[1] if len(args.paths) == 2 else None
+    if script is None:
+        names = ask(f"cd {folder} && ls -1 | grep '[.]sbatch$'").stdout.splitlines()
+        if len(names) != 1:
+            fail("Indica el script: " + (", ".join(names) or "no hay ningún .sbatch en la carpeta") + ".")
+        script = names[0]
+    if not re.fullmatch(r"\w[\w.-]*", script, re.ASCII):
+        fail("El script debe estar en la raíz de la carpeta y usar solo letras ASCII, números, puntos y guiones.")
+    resp = ask(f"cat {folder}/{script}")
+    if resp.returncode:
+        fail(f"No se puede leer {script} en FT3.")
+    found, shown = directives(clean_text(resp.stdout))
+    limit = seconds(found.get("time", ""))
+    if not limit:
+        fail("El script necesita una línea #SBATCH --time con una duración concreta.")
+    # El tiempo y el array calculados se pasan a sbatch, así que son los que se aplican.
+    options = f"--no-requeue --time={found['time']}"
+    tasks = 1
+    if "array" in found:
+        tasks = array_size(found["array"])
+        options += f" --array={found['array']}"
+    resp = ask(f"cd {folder} || exit 20; {CLEAN}; sbatch --test-only {options} {script} 2>&1")
+    match = re.search(r"using (\d+) processors", resp.stdout)
+    if resp.returncode or not match:
+        fail("Slurm no aceptó la simulación. No se ha enviado nada.\n" + clean_text(resp.stdout))
+    cores = int(match[1])
+    # Slurm redondea el límite al minuto siguiente.
+    hours = cores * tasks * math.ceil(limit / 60) / 60
+    print("Directivas:", *shown, sep="\n  ")
+    print(clean_text(resp.stdout).strip())
+    print(f"Gasto máximo: {cores} núcleos × {tasks} tareas × {math.ceil(limit / 60)} min = "
+          f"{hours:.2f} horas de núcleo. Tope: {args.tope:g}.", flush=True)
+    if hours > args.tope:
+        fail("Supera el tope. No se ha enviado nada.")
+    if not args.aplicar:
+        print("SIMULACIÓN. No se ha enviado nada. Añade --aplicar solo con la autorización del titular.")
+        return 0
+    unsure = f"No se sabe si Slurm aceptó el trabajo. No repitas el envío sin mirar cesga cola. Puede quedar la marca {LOCK}."
+    try:
+        resp = ask(f"""cd {folder} || exit 20
+mkdir {LOCK} 2>/dev/null || exit 21
+if [ -s {JOBS} ] && [ {int(args.repetir)} = 0 ]; then rmdir {LOCK}; exit 22; fi
+{CLEAN}
+id=$(sbatch --parsable {options} {script}) || exit 23
+id=${{id%%;*}}
+printf 'CESGA_ID=%s\\n' "$id"
+printf '%s\\n' "$id" >> {JOBS} && rmdir {LOCK}""")
+    except subprocess.TimeoutExpired:
+        fail(unsure, 124)
+    if resp.returncode in (20, 21, 22):
+        fail("Otro proceso ha lanzado o está lanzando esta carpeta. No se ha enviado nada desde aquí.")
+    sent = re.search(r"^CESGA_ID=(\d+)$", resp.stdout, re.M)
+    if sent:
+        print(f"Trabajo {sent[1]} enviado. Consulta su estado con cesga trabajo {args.paths[0]}")
+        if resp.returncode:
+            fail(f"No se pudo anotar en {folder}/{JOBS}. Guarda el número del trabajo.")
+        return 0
+    print(clean_text(resp.stderr).strip(), file=sys.stderr)
+    # Un rechazo expreso permite reintentar. Un fallo de comunicación con Slurm, no.
+    if resp.returncode == 23 and "submission failed" in resp.stderr and "timed out" not in resp.stderr:
+        if ask(f"rmdir {folder}/{LOCK}").returncode == 0:
+            fail("Slurm rechazó el trabajo. No se ha enviado nada.")
+    fail(unsure)
+
+
+def clean_text(text):
+    """Quita secuencias de control de las salidas remotas."""
+    text = re.sub(r"\x1b\[[0-9;?]*[a-zA-Z]", "", text)
+    return "".join(c for c in text if c.isprintable() or c in "\n\t")
+
+
+def size(text):
+    match = re.fullmatch(r"([\d.]+)([KMGT]?)", text)
+    return float(match[1]) * 1024 ** " KMGT".index(match[2] or " ") if match else 0
+
+
+def job(args):
+    """Estado, uso y final del registro del último trabajo lanzado desde una carpeta."""
+    folder = remote_dir(args.paths[0])
+    jobs, halfway = job_state(folder)
+    if halfway:
+        print("Aviso: hay un envío sin confirmar. Mira cesga cola.")
+    if not jobs:
+        fail("No hay trabajos lanzados con cesga lanzar en esta carpeta.")
+    last = jobs[-1]
+    print(f"Trabajo {last}" + (f" · anteriores: {', '.join(jobs[:-1])}" if jobs[:-1] else ""))
+    resp = ask(f"sacct -j {last} -n -P --format=JobID,State,ExitCode,ElapsedRaw,AllocCPUS,TotalCPU,MaxRSS")
+    tasks, memory = [], Counter()
+    for line in resp.stdout.splitlines():
+        row = line.split("|")
+        if len(row) != 7:
+            continue
+        name = row[0].split(".")[0]
+        memory[name] = max(memory[name], size(row[6]))
+        if "." not in row[0]:
+            tasks.append(row)
+    queue = ask(f"squeue -h -j {last} -o '%i %T %R' 2>/dev/null").stdout
+    if resp.returncode or not tasks:
+        print(clean_text(queue).strip() or "Slurm todavía no muestra datos de este trabajo. Repite en un minuto.")
+        return 0
+    states = Counter(row[1].split()[0] for row in tasks)
+    print("Estado:", ", ".join(f"{state} {n}" for state, n in states.items()))
+    waiting = ("PENDING", "RUNNING", "COMPLETING", "SUSPENDED", "REQUEUED")
+    failed = [row for row in tasks if row[1].split()[0] not in waiting + ("COMPLETED",)]
+    spent = 0
+    for row in tasks:
+        spent += int(row[3] or 0) * int(row[4] or 0)
+    for name, state, code, elapsed, cpus, total, _ in (failed + [r for r in tasks if r not in failed])[:20]:
+        text = f"  {name} {state} · salida {code} · {elapsed or 0} s · {cpus or 0} núcleos"
+        reserved = int(elapsed or 0) * int(cpus or 0)
+        if state.split()[0] not in waiting and reserved:
+            text += f" · CPU usada {100 * (seconds(total) or 0) / reserved:.0f} %"
+            text += f" · memoria {memory[name] / 1024 ** 3:.2f} GB"
+        print(text)
+    if len(tasks) > 20:
+        print(f"  … y {len(tasks) - 20} más")
+    print(f"Horas de núcleo gastadas: {spent / 3600:.2f}. En trabajos cortos la memoria medida puede quedarse corta.")
+    if states["PENDING"]:
+        print("Espera:", clean_text(queue).strip())
+    key = failed[0][0] if failed and re.fullmatch(r"[\d_]+", failed[0][0]) else last
+    log = ask(f"""cd {folder} && f=$(ls -1td -- *{key}* 2>/dev/null | head -n 1) && [ -f "$f" ] &&
+printf '%s\\n' "$f" && tail -n 20 -- "$f" | tail -c 4000""").stdout
+    print("Final del registro " + clean_text(log).strip() if log else "No hay ningún registro con el número del trabajo.")
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, prog="cesga")
     parser.add_argument("accion", choices=["doctor", "construir", "verificar", "vpn", "ruta", "estado",
-                                         "abrir", "cerrar", *QUERIES, "subir", "bajar"])
-    parser.add_argument("paths", nargs="*", help="subir CARPETA ID o bajar ID CARPETA")
+                                         "abrir", "cerrar", *QUERIES, "subir", "bajar", "lanzar", "trabajo"])
+    parser.add_argument("paths", nargs="*", help="subir CARPETA ID, bajar ID CARPETA, lanzar ID [SCRIPT] o trabajo ID")
     parser.add_argument("--portal", action="store_true", help="Imprime la consulta para pegar en FT3.")
     parser.add_argument("--directo", action="store_true", help="abrir desde red autorizada o VPN del sistema.")
     parser.add_argument("--tcpt", action="store_true", help="vpn por TCP si la red bloquea UDP.")
-    parser.add_argument("--aplicar", action="store_true", help="Ejecuta la copia en vez de simularla.")
+    parser.add_argument("--aplicar", action="store_true", help="Ejecuta la copia o el envío en vez de simularlos.")
+    parser.add_argument("--solo", metavar="SUBCARPETA", help="bajar solo esa subcarpeta. Se puede repetir.")
+    parser.add_argument("--tope", type=float, metavar="HORAS", help="lanzar: máximo de horas de núcleo autorizadas.")
+    parser.add_argument("--repetir", action="store_true", help="lanzar otro trabajo desde una carpeta ya usada.")
     args = parser.parse_args()
     action = args.accion
-    if len(args.paths) != (2 if action in ("subir", "bajar") else 0):
-        parser.error("Se esperan dos argumentos solo para subir o bajar.")
+    if len(args.paths) not in {"subir": (2,), "bajar": (2,), "lanzar": (1, 2), "trabajo": (1,)}.get(action, (0,)):
+        parser.error("Número de argumentos incorrecto. Usa subir CARPETA ID, bajar ID CARPETA, "
+                     "lanzar ID [SCRIPT] o trabajo ID.")
     if (args.tcpt and action != "vpn") or (args.directo and action != "abrir") or (
-            args.aplicar and action not in ("subir", "bajar")):
+            args.aplicar and action not in ("subir", "bajar", "lanzar")) or (
+            args.solo is not None and action != "bajar") or (
+            (args.tope is not None or args.repetir) and action != "lanzar"):
         parser.error("Opción incompatible con la acción solicitada.")
     if args.portal:
         if action not in QUERIES:
@@ -275,6 +524,10 @@ def main():
     # Si el socket desaparece, no iniciar otra conexión ni pedir credenciales.
     if action in ("subir", "bajar"):
         return transfer(args)
+    if action == "lanzar":
+        return launch(args)
+    if action == "trabajo":
+        return job(args)
     # FT3 ya carga el entorno en SSH. Una segunda shell de login oculta /usr/bin.
     remote = QUERIES[action]
     result = subprocess.run(MUX + ["-n", HOST, remote], timeout=60)

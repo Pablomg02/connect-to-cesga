@@ -38,7 +38,7 @@ set -euo pipefail
 nvidia-smi --query-gpu=name,memory.total --format=csv
 ```
 
-Con autorización de envío, sitúa el script revisado en una carpeta de trabajo remota con cuota suficiente. Desde esa carpeta, `sbatch --parsable prueba.sbatch` devuelve un identificador si Slurm acepta la solicitud. Comprueba el ID con `squeue -j ID` y, al terminar, `sacct -j ID --format=JobID,State,Elapsed,ExitCode,MaxRSS`. Un ID solo acredita la recepción. Si se corta la conexión antes de verlo, consulta la cola y la contabilidad antes de valorar reenviar. Una vez aceptado, el trabajo por lotes puede seguir con el PC apagado si todos los recursos necesarios están en el centro. No lances Python intensivo en el nodo de entrada.
+Con autorización de envío, sube la carpeta con el script revisado y usa `cesga lanzar ID --tope HORAS`, primero sin `--aplicar`. Para este ejemplo el gasto máximo es de 2,67 horas de núcleo. `cesga trabajo ID` muestra después el estado, el uso y el final del registro. Un número de trabajo solo acredita la recepción. Si se corta la conexión antes de verlo, consulta la cola y la contabilidad antes de valorar reenviar. Una vez aceptado, el trabajo por lotes puede seguir con el PC apagado si todos los recursos necesarios están en el centro. No lances Python intensivo en el nodo de entrada.
 
 ## Transferencias pequeñas
 
@@ -51,7 +51,7 @@ cesga bajar ensayo01 ./resultados-ensayo01
 cesga bajar ensayo01 ./resultados-ensayo01 --aplicar
 ```
 
-La primera orden de cada pareja solo simula, pero necesita conexión y envía a rsync los metadatos de los archivos que se van a comparar. La segunda copia a una carpeta nueva. El directorio remoto es `$LUSTRE/cesga-ensayo01`. Bajar incluye el código y los resultados de esa carpeta. Se excluyen archivos ocultos, enlaces, entornos locales y ciertos nombres de claves. No es un detector de secretos. Si falla una copia, revisa posibles archivos parciales y elige otro destino. No mezcles ejecuciones entre máquinas. Para grandes volúmenes usa los DTN de la guía de datos en una conexión separada.
+La primera orden de cada pareja solo simula, pero necesita conexión y envía a rsync los metadatos de los archivos que se van a comparar. La segunda copia a una carpeta nueva. El directorio remoto es `$LUSTRE/cesga-ensayo01`. Bajar incluye el código y los resultados de esa carpeta, y también un entorno de Python instalado en ella. Para traer solo los resultados añade `--solo resultados`. Esa descarga se puede repetir sobre el mismo destino. Se excluyen archivos ocultos, enlaces, entornos locales y ciertos nombres de claves. No es un detector de secretos. Si falla una copia, revisa posibles archivos parciales y elige otro destino. No mezcles ejecuciones entre máquinas. Para grandes volúmenes usa los DTN de la guía de datos en una conexión separada.
 
 ## Datos
 

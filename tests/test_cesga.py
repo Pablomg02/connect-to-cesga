@@ -1,5 +1,7 @@
-"""Pruebas offline. DNS, SSH y Podman nunca se dirigen a un servidor real."""
+"""Pruebas offline. DNS, SSH, Slurm y Podman nunca se dirigen a un servidor real."""
+from contextlib import redirect_stderr, redirect_stdout
 import importlib.util
+import io
 import os
 from pathlib import Path
 import platform
@@ -157,6 +159,157 @@ esac""")
         self.addCleanup(alias.unlink)
         with patch.dict(os.environ, HOME=str(alias)), self.assertRaises(SystemExit):
             run("subir", self.root, "run03", "--aplicar")
+
+    def remote(self, *args, status=0):
+        """Ejecuta una acción como si hubiera sesión. ssh corre las órdenes en este equipo."""
+        out = io.StringIO()
+        code = 0
+        with patch.object(ft3, "private_dir", return_value=True), patch.object(ft3, "active", return_value=True), \
+             patch.object(sys, "argv", ["cesga", *map(str, args)]), redirect_stdout(out), redirect_stderr(out):
+            try:
+                code = ft3.main()
+            except SystemExit as stop:
+                code = stop.code
+        self.assertEqual(code, status, out.getvalue())
+        return out.getvalue()
+
+    def slurm(self, script, cores=32):
+        """Carpeta remota ficticia con un script y un Slurm simulado que anota cada envío."""
+        self.stub("ssh", """while [ "$1" != "ft3.cesga.es" ]; do shift; done
+shift
+case "$1" in rsync) exec "$@" ;; *) exec bash -c "$1" ;; esac""")
+        self.stub("sbatch", f"""test -z "${{SBATCH_ARRAY_INX:-}}" || {{ echo variable heredada >&2; exit 9; }}
+echo "$@" >> "{self.root}/sbatch.log"
+case "$1" in
+  --test-only) echo 'sbatch: Job 5 to start at 2026-12-31T15:00:00 using {cores} processors on nodes c1 in partition short' >&2 ;;
+  *) echo '777;finisterrae3' ;;
+esac""")
+        folder = self.lustre / "cesga-sim01"
+        folder.mkdir()
+        (folder / "lote.sbatch").write_text(script)
+        return folder
+
+    def sent(self):
+        log = self.root / "sbatch.log"
+        return [line for line in log.read_text().splitlines() if "--test-only" not in line] if log.exists() else []
+
+    LOTE = "#!/bin/bash\n# nota\n#SBATCH --time=00:20:00 # tope\n#SBATCH --array=0-3\n\nset -e\n./sim\n"
+
+    def test_launch(self):
+        folder = self.slurm(self.LOTE)
+        with patch.dict(os.environ, SBATCH_ARRAY_INX="0-99"):
+            out = self.remote("lanzar", "sim01", "--tope", "45")
+            self.assertIn("32 núcleos × 4 tareas × 20 min = 42.67 horas", out)
+            self.assertIn("SIMULACIÓN", out)
+            self.assertIn("Supera el tope", self.remote("lanzar", "sim01", "--tope", "42", "--aplicar", status=1))
+            self.assertEqual(self.sent(), [])
+            self.assertEqual([f.name for f in folder.iterdir()], ["lote.sbatch"])
+            self.assertIn("Trabajo 777 enviado", self.remote("lanzar", "sim01", "--tope", "45", "--aplicar"))
+        self.assertEqual(self.sent(), ["--parsable --no-requeue --time=00:20:00 --array=0-3 lote.sbatch"])
+        self.assertEqual((folder / ft3.JOBS).read_text(), "777\n")
+        self.assertFalse((folder / ft3.LOCK).exists())
+        self.assertIn("ya lanzó", self.remote("lanzar", "sim01", "--tope", "45", "--aplicar", status=1))
+        self.assertEqual(len(self.sent()), 1)
+        self.remote("lanzar", "sim01", "lote.sbatch", "--tope", "45", "--repetir", "--aplicar")
+        self.assertEqual(len(self.sent()), 2)
+        for tope in ("0", "nan", "inf", "-1"):
+            self.remote("lanzar", "sim01", f"--tope={tope}", "--repetir", "--aplicar", status=2)
+        self.remote("lanzar", "sim01", "--repetir", "--aplicar", status=2)
+        self.remote("lanzar", "sim01", "../otro.sbatch", "--tope", "45", "--repetir", "--aplicar", status=1)
+        self.remote("lanzar", "nohay", "--tope", "45", "--aplicar", status=1)
+        self.assertEqual(len(self.sent()), 2)
+
+    def test_launch_uncertain(self):
+        folder = self.slurm(self.LOTE)
+        good = (self.tools / "sbatch").read_text()
+
+        def broken(message):
+            (self.tools / "sbatch").write_text(good.replace("*) echo '777;finisterrae3' ;;",
+                                                            f"*) echo '{message}' >&2; exit 1 ;;"))
+        # Un rechazo claro permite reintentar. Sin respuesta de Slurm, el trabajo podría existir.
+        broken("sbatch: error: Batch job submission failed: Invalid qos specification")
+        self.assertIn("rechazó", self.remote("lanzar", "sim01", "--tope", "45", "--aplicar", status=1))
+        self.assertFalse((folder / ft3.LOCK).exists())
+        broken("sbatch: error: Batch job submission failed: Socket timed out on send/recv operation")
+        self.assertIn("No se sabe", self.remote("lanzar", "sim01", "--tope", "45", "--aplicar", status=1))
+        self.assertTrue((folder / ft3.LOCK).exists())
+        (self.tools / "sbatch").write_text(good)
+        before = len(self.sent())
+        self.assertIn("sin confirmar", self.remote("lanzar", "sim01", "--tope", "45", "--aplicar", "--repetir", status=1))
+        self.assertEqual(len(self.sent()), before)
+
+    def test_launch_cost(self):
+        for text, expected in {"20": 1200, "20:30": 1230, "1:00:00": 3600, "1-0": 86400, "1-02:03": 93780,
+                               "00:01:17.123": 77, "UNLIMITED": None, "": None}.items():
+            self.assertEqual(ft3.seconds(text), expected, text)
+        for text, expected in {"0-9": 10, "5": 1, "0-9:2,15%4": 6, "1,1,2": 2}.items():
+            self.assertEqual(ft3.array_size(text), expected, text)
+        for line, expected in {"--array=0-3": "0-3", "--array 0-3": "0-3", "--arr=0-3": "0-3", "-a 0-3": "0-3",
+                               "-a0-3": "0-3", "-c 4 -a '0-3'": "0-3", "-c 4 # --array=0-3": None,
+                               "--comment=a#b --array=0-3": "0-3"}.items():
+            self.assertEqual(ft3.directives(f"#!/bin/bash\n#SBATCH {line}\n")[0].get("array"), expected, line)
+        for line in ("-Ha 0-3", "hetjob", "--exclusive", "--wait", "-W", "--comment='x",
+                     "--nodes=1-4", "--nodes 1-4", "-N1-4", "-N 1-4"):
+            with self.assertRaises(SystemExit, msg=line), redirect_stderr(io.StringIO()):
+                ft3.directives(f"#!/bin/bash\n#SBATCH {line}\n")
+        for text in ("0-", "3-1", "0-9:0", "$(id)"):
+            with self.assertRaises(SystemExit, msg=text), redirect_stderr(io.StringIO()):
+                ft3.array_size(text)
+        for text in ("./sim\n#SBATCH --array=0-9", "#PBS -J 0-9", "#SLURM --array=0-9"):
+            with self.assertRaises(SystemExit, msg=text), redirect_stderr(io.StringIO()):
+                ft3.directives(f"#!/bin/bash\n{text}\n")
+
+    def test_job(self):
+        folder = self.slurm(self.LOTE)
+        self.assertIn("No hay trabajos", self.remote("trabajo", "sim01", status=1))
+        self.remote("lanzar", "sim01", "--tope", "45", "--aplicar")
+        self.stub("squeue", "echo '777_[2-3] PENDING (Priority)'")
+        self.stub("sacct", "exit 1")
+        self.assertIn("Priority", self.remote("trabajo", "sim01"))
+        self.stub("sacct", """cat <<'E'
+777_0|COMPLETED|0:0|25|4|01:17.123|
+777_0.batch|COMPLETED|0:0|25|4|01:17.123|2097152K
+777_1|OUT_OF_MEMORY|0:125|10|4|00:10|
+777_[2-3]|PENDING|0:0|0|4|00:00:00|
+E""")
+        (folder / "salida-777_0.out").write_text("bien\n")
+        (folder / "salida-777_1.out").write_text("sin memoria\x1b[2J\n")
+        out = self.remote("trabajo", "sim01")
+        self.assertIn("COMPLETED 1, OUT_OF_MEMORY 1, PENDING 1", out)
+        self.assertIn("CPU usada 77 % · memoria 2.00 GB", out)
+        self.assertIn("gastadas: 0.04", out)
+        # Enseña el registro de la tarea que falló y sin secuencias de control.
+        self.assertTrue(out.endswith("salida-777_1.out\nsin memoria\n"), out)
+
+    @unittest.skipUnless(shutil.which("rsync"), "Falta rsync")
+    def test_partial_download(self):
+        folder = self.slurm(self.LOTE)
+        (folder / "entorno").mkdir()
+        (folder / "entorno/python").write_text("grande")
+        (folder / "resultados").mkdir()
+        a, b = folder / "resultados/a.json", folder / "resultados/b.json"
+        a.write_text("1")
+        dest = self.root / "res"
+        # rsync escribe en la salida real, por eso no se comprueba su texto.
+        self.remote("bajar", "sim01", dest, "--solo", "resultados")
+        self.assertFalse(dest.exists())
+        self.remote("bajar", "sim01", dest, "--solo", "resultados", "--aplicar")
+        self.assertEqual(sorted(f.name for f in dest.iterdir()), [".cesga-origen", "a.json"])
+        (dest / "a.json").write_text("editado")
+        os.utime(dest / "a.json", (1.9e9, 1.9e9))  # Edición local posterior a la descarga.
+        b.write_text("2")
+        self.remote("bajar", "sim01", dest, "--solo", "resultados", "--aplicar")
+        self.assertEqual([(dest / n).read_text() for n in ("a.json", "b.json")], ["editado", "2"])
+        b.write_text("cambiado")
+        os.utime(b, (2e9, 2e9))
+        self.remote("bajar", "sim01", dest, "--solo", "resultados", "--aplicar")
+        self.assertEqual((dest / "b.json").read_text(), "cambiado")
+        # Otra procedencia o una carpeta ajena se rechazan.
+        self.remote("bajar", "sim01", dest, "--solo", "entorno", "--aplicar", status=1)
+        self.remote("bajar", "sim01", self.root, "--solo", "resultados", "--aplicar", status=1)
+        for sub in ("../x", "/etc", "a/../b", "", "$(id)"):
+            self.remote("bajar", "sim01", self.root / "otra", f"--solo={sub}", "--aplicar", status=1)
+        self.remote("subir", dest, "sim02", "--solo", "resultados", status=2)
 
     def test_ft3_uses_original_ssh_environment(self):
         # FT3 pierde Slurm al ejecutar una segunda shell de inicio.

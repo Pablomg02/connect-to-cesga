@@ -95,32 +95,40 @@ La última orden simula la subida y muestra los archivos. Si todo es correcto, r
 cesga subir ./examples/prueba piloto01 --aplicar
 ```
 
-**En FT3, terminal B**, revisa el script y envíalo solo si quieres usar cuota:
+**En la misma terminal C**, calcula cuánto gastaría como máximo. El tope son las horas de núcleo que autorizas.
 
 ```bash
-cd "$LUSTRE/cesga-piloto01"
-cat prueba.sbatch
-command -v python3
-sbatch --parsable prueba.sbatch
+cesga lanzar piloto01 --tope 0.1
 ```
 
-Guarda el ID que devuelve Slurm. Si no encuentras Python, consulta los módulos de FT3 antes de enviar el trabajo. No ejecutes simulaciones en el nodo de acceso.
+Esta orden muestra las directivas del script y simula el envío, sin reservar nada. El ejemplo gasta como máximo 0,03 horas de núcleo. Envíalo solo si quieres usar cuota:
+
+```bash
+cesga lanzar piloto01 --tope 0.1 --aplicar
+```
 
 **En un equipo conectado, terminal C**, consulta el estado y, al terminar, recupera los archivos. Puede ser el sobremesa aunque el trabajo se haya enviado desde el portátil.
 
 ```bash
-cesga cola
+cesga trabajo piloto01
 cesga bajar piloto01 ./resultados-piloto01
 cesga bajar piloto01 ./resultados-piloto01 --aplicar
 ```
 
-Si el trabajo desaparece de la cola, verifica su estado final en B con `sacct -j ID --format=JobID,State,ExitCode,Elapsed`, sustituyendo ID por el número real. Revisa `prueba-ID.out` y `resultado-ID.json` antes de considerar que la prueba salió bien.
+Comprueba que el estado es `COMPLETED` y revisa `prueba-NÚMERO.out` y `resultado-NÚMERO.json` antes de considerar que la prueba salió bien. No ejecutes simulaciones en el nodo de acceso.
+
+### Lanzar con un tope
+
+- `cesga lanzar ID [SCRIPT] --tope HORAS` multiplica los núcleos que calcula Slurm por las tareas del array y por el tiempo de `--time`. Si el resultado supera el tope, no envía nada, tampoco con `--aplicar`. El tope se aplica a cada envío, no a la suma de todos.
+- El script tiene que estar en la raíz de la carpeta y fijar `#SBATCH --time`. No se admiten `--exclusive`, `--wait`, rangos de nodos ni trabajos heterogéneos. El trabajo no se vuelve a encolar solo si falla un nodo, para que no gaste dos veces.
+- Una carpeta que ya lanzó un trabajo no lanza otro sin `--repetir`. Si se corta la conexión durante el envío, la carpeta queda bloqueada hasta que compruebes con `cesga cola` si el trabajo existe.
+- El tope no controla lo que haga el propio script, por ejemplo si llama a `sbatch`. Léelo antes de autorizarlo.
 
 ### Transferir tus propios experimentos
 
 - Prepara una carpeta que contenga solo lo que vayas a enviar. Usa un ID distinto para cada ejecución, por ejemplo `portatil-ppo-01` o `torre-ppo-02`. El cliente usa `$LUSTRE/cesga-ID` y exige destinos nuevos en ambos sentidos.
 - Sin `--aplicar`, rsync compara metadatos y nombres sin copiar contenido. En ambos sentidos se omiten enlaces simbólicos, archivos ocultos, entornos locales y ciertos nombres de claves. Revisa la lista igualmente. La herramienta no identifica secretos por su contenido.
-- La descarga incluye código y resultados. Si una copia se interrumpe, revisa el directorio parcial y elige otro destino. No hay borrado automático ni sincronización continua.
+- La descarga incluye código y resultados. Para traer solo una subcarpeta usa `cesga bajar ID CARPETA --solo resultados`. Puedes repetirla con el mismo destino. Trae lo nuevo y lo que haya cambiado en FT3, y respeta los archivos que hayas modificado después en tu equipo. Si una copia se interrumpe, revisa el directorio parcial y elige otro destino. No hay borrado automático ni sincronización continua.
 - Para grandes volúmenes usa los [nodos de transferencia del CESGA](https://cesga-docs.gitlab.io/ft3-user-guide/data_transfer.html) por separado. El contenedor de esta versión dirige el proxy exclusivamente a FT3 en el puerto 22. Conserva otra copia de los resultados importantes. Lustre no tiene backup.
 
 ## Usarlo en Claude Code
@@ -131,9 +139,10 @@ Abre una sesión local de Claude Code después de instalar. Prueba alguna de est
 /cesga Comprueba la conexión y resume mis límites de GPU y disco.
 /cesga Consulta los trabajos que esperan en la cola y explica el motivo.
 /cesga Prepara un entrenamiento con cinco semillas y dos ejecuciones simultáneas sin enviarlo.
+/cesga Dime cuánto gastaría como máximo lanzar la carpeta ppo-01.
 ```
 
-El ayudante no incluye una orden para lanzar ni cancelar trabajos. El socket privado de OpenSSH permite a los procesos de tu usuario local reutilizar una sesión con tus permisos reales. No es un control de permisos para otras herramientas. Cierra la sesión al terminar y evita que Claude reciba información del proyecto que no puedas compartir con terceros.
+El ayudante solo lanza trabajos con `--aplicar` y un tope de horas, y Claude tiene instrucciones de pedirte ambos antes. No incluye una orden para cancelar. El socket privado de OpenSSH permite a los procesos de tu usuario local reutilizar una sesión con tus permisos reales. No es un control de permisos para otras herramientas. Cierra la sesión al terminar y evita que Claude reciba información del proyecto que no puedas compartir con terceros.
 
 ## Referencia rápida
 
@@ -146,6 +155,9 @@ El ayudante no incluye una orden para lanzar ni cancelar trabajos. El socket pri
 | `cesga estado` / `cesga comprobar` | Comprobar el socket local o consultar el servidor |
 | `cesga limites` / `cesga cuota` | Consultar batchlim o myquota |
 | `cesga cola` / `cesga particiones` | Ver trabajos propios o estado global |
+| `cesga lanzar ID [SCRIPT] --tope HORAS` | Calcular el gasto máximo y simular. Con `--aplicar`, enviar |
+| `cesga trabajo ID` | Ver estado, uso y registro del último trabajo de esa carpeta |
+| `cesga subir CARPETA ID` / `cesga bajar ID CARPETA` | Simular una copia. Con `--aplicar`, copiar |
 | `cesga rutas` / `cesga modulos` | Consultar directorios o versiones de PyTorch y CUDA |
 | `cesga limites --portal` | Imprimir el comando para la terminal web sin conexión local |
 | `cesga cerrar` | Cerrar el canal SSH compartido, incluidas las transferencias activas |
