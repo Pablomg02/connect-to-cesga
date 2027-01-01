@@ -13,6 +13,14 @@ Responde en el idioma del usuario. Identifica si pide ayuda, una consulta real o
 
 Por defecto, prepara y revisa los experimentos en local. Si el usuario pide parar, no hagas nuevas consultas al centro ni continúes con pruebas. Si pide validar recursos sin gastar horas de cálculo, distingue la revisión local de la [simulación con Slurm](references/trabajos.md). Solo la segunda contacta con FT3. Nunca conviertas una simulación en un envío real. Reserva recursos mediante `sbatch`, `srun`, `salloc` o `compute` únicamente cuando el usuario autorice la ejecución y su alcance. Para enviar usa [`lanzar`](#lanzar-y-seguir) con el tope que indique.
 
+## Normas del centro
+
+El usuario ha aceptado las condiciones de uso del CESGA. Lee [Normas y cómo citar](references/normas.md) cuando pregunte por ellas o en estos casos:
+
+- **Antes del primer envío de cada proyecto**, pregunta si la finalidad está cubierta por la autorización de su cuenta. Hazlo una vez, junto con la autorización del gasto. No lo decidas tú.
+- **Antes de subir datos**, si pueden referirse a personas, confirma que están anonimizados. Si no lo están, no los subas.
+- **Al recoger resultados que se vayan a publicar, o al redactar un artículo, una presentación o una memoria que los use**, recuerda que hay que mencionar al CESGA y describir los recursos usados. Ofrece preparar ese texto con los datos reales de los trabajos. Si el usuario prefiere no incluirlo, dile una vez que es una condición de uso y respeta su decisión, pero no escribas nada que oculte o niegue dónde se hicieron los cálculos.
+
 ## Conectar
 
 Usa Bash local y Python 3.9 o posterior. El ayudante usa la biblioteca estándar. Para la vía por contenedor, el equipo debe tener Podman rootless, slirp4netns y TUN. No solicites contraseñas, códigos, cookies, claves privadas ni enlaces personales de Gate One en el chat. No concedas permisos permanentes.

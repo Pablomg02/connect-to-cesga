@@ -64,7 +64,10 @@ class TestCesga(unittest.TestCase):
         launcher = self.root / ".local/bin/cesga"
         self.assertTrue(os.access(launcher, os.X_OK))
         self.assertEqual(subprocess.check_output([launcher, "cuota", "--portal"]), b"myquota\n")
-        existing = self.root / ".claude/skills/cesga/SKILL.md"
+        installed = self.root / ".claude/skills/cesga"
+        tree = lambda top: {str(p.relative_to(top)) for p in top.rglob("*") if p.is_file() and "__pycache__" not in p.parts}
+        self.assertEqual(tree(installed), tree(ROOT / "skill/cesga"))
+        existing = installed / "SKILL.md"
         existing.write_text("antigua")
         self.cli("instalar", status=1)
         self.cli("instalar", "--actualizar")

@@ -12,8 +12,8 @@ src = Path(__file__).resolve().parent / "skill" / "cesga"
 dst = home / ".claude" / "skills" / "cesga"
 cli = home / ".local" / "bin" / "cesga"
 target = dst / "scripts" / "ft3.py"
-files = ("SKILL.md", "scripts/ft3.py", "references/conexion.md", "references/trabajos.md",
-         "container/.containerignore", "container/Containerfile", "container/route-ft3", "container/vpn")
+files = ("SKILL.md", "scripts/ft3.py", "references/conexion.md", "references/normas.md",
+         "references/trabajos.md", "container/.containerignore", "container/Containerfile", "container/route-ft3", "container/vpn")
 
 
 def main():

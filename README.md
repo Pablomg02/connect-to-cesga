@@ -146,6 +146,21 @@ Abre una sesión local de Claude Code después de instalar. Prueba alguna de est
 
 El ayudante solo lanza trabajos con `--aplicar` y un tope de horas, y Claude tiene instrucciones de pedirte ambos antes. No incluye una orden para cancelar. El socket privado de OpenSSH permite a los procesos de tu usuario local reutilizar una sesión con tus permisos reales. No es un control de permisos para otras herramientas. Cierra la sesión al terminar y evita que Claude reciba información del proyecto que no puedas compartir con terceros.
 
+## Normas y cómo citar al CESGA
+
+Al usar tu cuenta aceptas las [condiciones del CESGA](https://www.cesga.es/comunidad/solicitud-de-servicios/politica-general-uso-computacion/). Léelas enteras. Estas son las que más afectan al trabajo diario:
+
+- **Usa los recursos solo para lo que te autorizaron.** Si dudas de que un proyecto esté cubierto, pregunta antes al responsable de tu cuenta.
+- **No subas datos personales.** Tienen que estar anonimizados.
+- **No compartas la cuenta.** Respondes de todo lo que se haga con ella, también de lo que haga Claude.
+- **Cita al CESGA en lo que publiques con sus recursos.** Hace falta una descripción breve de los recursos usados y el agradecimiento, que tiene un [texto oficial en español, gallego e inglés](https://cesga-docs.gitlab.io/ft3-user-guide/publicity.html). Puedes adaptarlo si mantienes los datos mínimos, incluidos los códigos de financiación.
+
+Incumplirlas puede suponer la suspensión del servicio. El [resumen completo](skill/cesga/references/normas.md) explica también de dónde sacar los datos para el artículo. Con Claude puedes pedir:
+
+```text
+/cesga Prepara el agradecimiento al CESGA y los recursos usados en ppo-01 para mi artículo.
+```
+
 ## Referencia rápida
 
 | Orden local | Uso |

@@ -65,4 +65,4 @@ La ruta de control es `~/.ssh/cesga-claude/ft3`, dentro de una carpeta privada. 
 | Falta batchlim, myquota o module | Prueba la consulta en la shell interactiva de FT3. Verifica el host y los perfiles cargados. |
 | Windows muestra «Corrupted MAC on input» | Consulta la [FAQ oficial](https://cesga-docs.gitlab.io/ft3-user-guide/FAQ.html) solo para ese error. |
 
-Para problemas de alta o permisos consulta [servicios y acceso](https://www.cesga.es/que-hacemos/computacion/) o Soporte del portal. Aplica la [política del CESGA](https://www.cesga.es/comunidad/solicitud-de-servicios/politica-general-uso-computacion/). La cuenta es personal y el uso se limita a la finalidad autorizada. No incluyas datos personales en supercomputación salvo autorización específica del centro. No envíes datos de investigación a servicios de IA externos sin comprobar que el proyecto lo permite.
+Para problemas de alta o permisos consulta [servicios y acceso](https://www.cesga.es/que-hacemos/computacion/) o Soporte del portal. Aplica las [normas de uso](normas.md). No envíes datos de investigación a servicios de IA externos sin comprobar que el proyecto lo permite.
